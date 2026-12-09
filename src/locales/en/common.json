@@ -1,0 +1,17 @@
+{
+  "extName": {
+    "message": "BugPack - Web Bug Timeline for AI"
+  },
+  "extDescription": {
+    "message": "Free & open source. Capture the last 60s of clicks, console errors & failed APIs, auto-redact common secrets locally, copy for AI."
+  },
+  "actionTitle": {
+    "message": "BugPack - Capture Bug Timeline"
+  },
+  "cmdCaptureDashcam": {
+    "message": "Capture last 60s (Dashcam Mode)"
+  },
+  "cmdToggleManualRec": {
+    "message": "Start / Stop Manual Recording"
+  }
+}

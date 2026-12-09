@@ -1,0 +1,206 @@
+{
+  "extName": {
+    "message": "BugPack - Web Bug Timeline for AI"
+  },
+  "extDescription": {
+    "message": "Free & open source. Capture the last 60s of clicks, console errors & failed APIs, auto-redact common secrets locally, copy for AI."
+  },
+  "actionTitle": {
+    "message": "BugPack - Capture Bug Timeline"
+  },
+  "cmdCaptureDashcam": {
+    "message": "Capture last 60s (Dashcam Mode)"
+  },
+  "cmdToggleManualRec": {
+    "message": "Start / Stop Manual Recording"
+  },
+  "drawerTitle": {
+    "message": "BugPack"
+  },
+  "drawerClose": {
+    "message": "Close"
+  },
+  "drawerModeDashcam": {
+    "message": "Dashcam"
+  },
+  "drawerModeManual": {
+    "message": "Manual recording"
+  },
+  "drawerLastSeconds": {
+    "message": "Last $count$ seconds",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerLastOneSecond": {
+    "message": "Last 1 second"
+  },
+  "drawerPacking": {
+    "message": "Packing & redacting timeline…"
+  },
+  "drawerRedactedCount": {
+    "message": "Auto-redacted: $count$ redactions",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerRedactedOne": {
+    "message": "Auto-redacted: 1 redaction"
+  },
+  "drawerNoSensitive": {
+    "message": "No sensitive data detected"
+  },
+  "drawerReviewWarning": {
+    "message": "Best-effort redaction. Please review before sending."
+  },
+  "drawerViewFullText": {
+    "message": "View full text"
+  },
+  "drawerBackToSummary": {
+    "message": "Back to summary"
+  },
+  "drawerFullTextLabel": {
+    "message": "Full text (read-only)"
+  },
+  "drawerE1Title": {
+    "message": "No console errors or failed APIs captured"
+  },
+  "drawerE1Reason1": {
+    "message": "The error may have happened earlier, or the page was reloaded (a reload clears the record)."
+  },
+  "drawerE1Reason2": {
+    "message": "The problem may not be in the frontend (for example, a layout or display issue)."
+  },
+  "drawerE1Hint": {
+    "message": "Tip: start manual recording ($shortcut$) and reproduce it once more.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerE2Title": {
+    "message": "No events recorded in this window"
+  },
+  "drawerE2Body": {
+    "message": "Reloading the page clears the record. If this tab was open before BugPack was installed, reload it and try again."
+  },
+  "drawerE2Hint": {
+    "message": "Or press $shortcut$ to start manual recording.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerCaptured": {
+    "message": "Captured"
+  },
+  "drawerConsoleErrors": {
+    "message": "Console errors"
+  },
+  "drawerRepeated": {
+    "message": "$count$ repeated",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerFailedApis": {
+    "message": "Failed APIs"
+  },
+  "drawerUserActions": {
+    "message": "User actions"
+  },
+  "drawerEstimatedTokens": {
+    "message": "Estimated tokens"
+  },
+  "drawerTokensValue": {
+    "message": "~$count$ tokens",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerNoteLabel": {
+    "message": "One-line note (optional)"
+  },
+  "drawerNotePlaceholder": {
+    "message": "e.g. The page goes blank after clicking Save"
+  },
+  "drawerPresetLabel": {
+    "message": "Prompt preset"
+  },
+  "drawerPresetGeneric": {
+    "message": "Generic"
+  },
+  "drawerPresetReactNext": {
+    "message": "React / Next.js"
+  },
+  "drawerPresetBackend": {
+    "message": "Backend / API"
+  },
+  "drawerLimitsToggle": {
+    "message": "Known limitations"
+  },
+  "drawerNotCaptured": {
+    "message": "Not captured: $items$",
+    "placeholders": {
+      "items": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerLateInjection": {
+    "message": "BugPack started after this page loaded, so early requests may be missing."
+  },
+  "drawerLimit1": {
+    "message": "Manual recording: only events after you start it are captured."
+  },
+  "drawerLimit2": {
+    "message": "Manual recording: a full page navigation or reload ends the recording."
+  },
+  "drawerLimit3": {
+    "message": "Cross-origin iframes, WebSocket, streaming (SSE) and sendBeacon are not captured."
+  },
+  "drawerLimit4": {
+    "message": "Some requests aren't recorded if the page grabbed fetch before BugPack loaded."
+  },
+  "drawerLimit5": {
+    "message": "Redaction is best effort. Please review before sending."
+  },
+  "drawerLimit6": {
+    "message": "Token count is an estimate and is usually underestimated for CJK text and code."
+  },
+  "drawerCopy": {
+    "message": "Copy for AI"
+  },
+  "drawerCopied": {
+    "message": "Copied — paste into Claude Code, Cursor, or Windsurf"
+  },
+  "drawerCopyHelper": {
+    "message": "Paste into Claude Code, Cursor, or Windsurf"
+  },
+  "drawerCopyFailedTitle": {
+    "message": "Could not copy automatically."
+  },
+  "drawerCopyFailedBody": {
+    "message": "Full text is selected above — press Ctrl+C (or Cmd+C) to copy."
+  },
+  "drawerDownloadMd": {
+    "message": "Download .md"
+  }
+}

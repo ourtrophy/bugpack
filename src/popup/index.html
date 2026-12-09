@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BugPack</title>
+    <!-- 第一幀就定住寬度、底色與載入中的高度，樣式表與腳本還沒到也不閃、不暴跳；
+         狀態畫出來後 main.tsx 會在 body 加 bp-ready，高度改由內容決定 -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 320px;
+        background: #fff;
+        color: #0f172a;
+        color-scheme: light;
+        overflow-x: hidden;
+      }
+      body {
+        min-height: 188px;
+      }
+      body.bp-ready {
+        min-height: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

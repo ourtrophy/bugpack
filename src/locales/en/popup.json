@@ -1,0 +1,158 @@
+{
+  "popupHtmlLang": {
+    "message": "en",
+    "description": "html lang attribute of the popup; do not translate"
+  },
+  "popupSettings": {
+    "message": "Settings"
+  },
+  "popupLoadError": {
+    "message": "Couldn't read BugPack's status. Close this popup and open it again."
+  },
+  "popupATitle": {
+    "message": "Dashcam recording"
+  },
+  "popupBuffered": {
+    "message": "$count$s buffered",
+    "placeholders": {
+      "count": { "content": "$1", "example": "42" }
+    }
+  },
+  "popupBufferedFull": {
+    "message": "Last 60s"
+  },
+  "popupCapture": {
+    "message": "Capture last 60s"
+  },
+  "popupStartManual": {
+    "message": "Start manual recording"
+  },
+  "popupBTitle": {
+    "message": "Not recording this tab yet"
+  },
+  "popupBDesc": {
+    "message": "Tabs open before install or enabling this domain need one reload to start recording."
+  },
+  "popupReload": {
+    "message": "Reload and start recording"
+  },
+  "popupUseManual": {
+    "message": "Use manual recording"
+  },
+  "popupCTitle": {
+    "message": "Dashcam is off on this site"
+  },
+  "popupCDesc": {
+    "message": "Manual recording works on any site."
+  },
+  "popupEnableOn": {
+    "message": "Enable Dashcam on $host$",
+    "placeholders": {
+      "host": { "content": "$1", "example": "staging.example.com" }
+    }
+  },
+  "popupRecording": {
+    "message": "Recording"
+  },
+  "popupEvents": {
+    "message": "$count$ events",
+    "placeholders": {
+      "count": { "content": "$1", "example": "37" }
+    }
+  },
+  "popupEventsOne": {
+    "message": "1 event"
+  },
+  "popupStop": {
+    "message": "Stop & pack"
+  },
+  "popupDiscardRec": {
+    "message": "Discard this recording"
+  },
+  "popupDiscardRecConfirm": {
+    "message": "Discard this recording? Recorded events will be lost."
+  },
+  "popupDiscardRecYes": {
+    "message": "Discard"
+  },
+  "popupDiscardRecNo": {
+    "message": "Keep recording"
+  },
+  "popupETitle": {
+    "message": "Dashcam is disabled here"
+  },
+  "popupEDesc": {
+    "message": "You turned off Dashcam for this site in Settings."
+  },
+  "popupReenable": {
+    "message": "Re-enable Dashcam"
+  },
+  "popupReenableError": {
+    "message": "Couldn't save the setting. Try again."
+  },
+  "popupFTitle": {
+    "message": "Can't record on this page"
+  },
+  "popupFDesc": {
+    "message": "Chrome blocks extensions from reading $scheme$ pages, the Chrome Web Store, and the built-in PDF viewer.",
+    "placeholders": {
+      "scheme": { "content": "$1", "example": "chrome://" }
+    }
+  },
+  "popupFFileDesc": {
+    "message": "Chrome blocks extensions from reading local files ($scheme$) by default.",
+    "placeholders": {
+      "scheme": { "content": "$1", "example": "file://" }
+    }
+  },
+  "popupFFileHelp": {
+    "message": "To record local files, open $link$ and turn on “$option$”.",
+    "placeholders": {
+      "link": { "content": "$1", "example": "chrome://extensions" },
+      "option": { "content": "$2", "example": "Allow access to file URLs" }
+    }
+  },
+  "popupFFileOption": {
+    "message": "Allow access to file URLs",
+    "description": "Must match the toggle label on Chrome's extension details page"
+  },
+  "popupGTitle": {
+    "message": "Recording ended automatically"
+  },
+  "popupGDesc": {
+    "message": "Page navigated or reloaded. Packed the $duration$ before navigation.",
+    "placeholders": {
+      "duration": { "content": "$1", "example": "1m 05s" }
+    }
+  },
+  "popupDurationSec": {
+    "message": "$sec$s",
+    "placeholders": {
+      "sec": { "content": "$1", "example": "42" }
+    }
+  },
+  "popupDurationMinSec": {
+    "message": "$min$m $sec$s",
+    "placeholders": {
+      "min": { "content": "$1", "example": "1" },
+      "sec": { "content": "$2", "example": "05" }
+    }
+  },
+  "popupOpenPack": {
+    "message": "Open pack"
+  },
+  "popupDiscardPack": {
+    "message": "Discard this pack"
+  },
+  "popupCaptureBuffered": {
+    "message": "Capture buffered activity",
+    "description": "Main button in state A when less than 60s has been buffered"
+  },
+  "popupReopenPack": {
+    "message": "Reopen last packed result"
+  },
+  "badgePendingTitle": {
+    "message": "Recording ended when the page navigated. Click to open the result.",
+    "description": "Toolbar icon tooltip while the blue \"1\" badge is shown"
+  }
+}

@@ -1,0 +1,35 @@
+# 自動關閉非成員的 PR（本專案不接受外部 PR）
+# 安全要點：
+# - pull_request_target 以 base repo 的權限執行，所以絕不 checkout、絕不執行 PR 的程式碼
+# - workflow 層級不給任何權限，job 只開 pull-requests: write
+# - PR 標題與內文不進入任何 run: 指令；PR 編號與 repo 名只透過 env 傳入
+# - 擁有者、成員、協作者，以及 repo 變數 PR_ALLOWLIST（逗號分隔、不要空白）內的帳號不關閉
+name: Close external pull requests
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  close:
+    if: >-
+      github.event.pull_request.author_association != 'OWNER' &&
+      github.event.pull_request.author_association != 'MEMBER' &&
+      github.event.pull_request.author_association != 'COLLABORATOR' &&
+      !contains(format(',{0},', vars.PR_ALLOWLIST), format(',{0},', github.event.pull_request.user.login))
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          COMMENT: >-
+            This project does not accept pull requests, issues or feature requests.
+            Forks are welcome (MIT). To report a problem, email support@ourtrophy.net
+            (please never include real secrets).
+        run: gh pr close "$PR_NUMBER" --repo "$REPO" --comment "$COMMENT"

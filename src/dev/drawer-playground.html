@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BugPack drawer playground</title>
+    <!-- 刻意模擬不友善的宿主頁：rem 縮小、全站強制紅字。抽屜必須不受影響 -->
+    <style>
+      html {
+        font-size: 62.5%;
+      }
+      * {
+        color: red !important;
+      }
+      body {
+        margin: 0;
+        font-family: Georgia, serif;
+        background: #f3f4f6;
+      }
+      main {
+        padding: 2.4rem;
+        max-width: 64rem;
+      }
+      h1 {
+        font-size: 2.4rem;
+      }
+      nav a {
+        margin-right: 1.2rem;
+        font-size: 1.4rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Host page (font-size 62.5%, * red !important)</h1>
+      <nav>
+        <a href="?state=normal">normal</a>
+        <a href="?state=e1">e1</a>
+        <a href="?state=e2">e2</a>
+        <a href="?state=e3">e3</a>
+        <a href="?state=full">full</a>
+        <a href="?state=full-none">full-none</a>
+        <a href="?state=packing">packing</a>
+        <a href="?state=suspected">suspected</a>
+      </nav>
+      <p>
+        <label
+          >Host input (keyboard shortcuts should not fire while typing in the drawer):
+          <input id="host-input" type="text" />
+        </label>
+      </p>
+      <p id="host-log"></p>
+    </main>
+    <script type="module" src="./drawer-playground.tsx"></script>
+  </body>
+</html>

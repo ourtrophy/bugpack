@@ -1,0 +1,76 @@
+{
+  "welcomeHtmlLang": {
+    "message": "zh-TW",
+    "description": "html lang attribute of the welcome page; do not translate"
+  },
+  "welcomeDocTitle": {
+    "message": "歡迎使用 BugPack"
+  },
+  "welcomeTitle": {
+    "message": "BugPack 安裝完成"
+  },
+  "welcomeSubtitle": {
+    "message": "Bug 發生後按一下，把剛剛的操作、錯誤和 API 整理好給 AI。資料只在這台電腦處理。"
+  },
+  "welcomeStep1Title": {
+    "message": "把圖示釘選到工具列"
+  },
+  "welcomeStep1Body": {
+    "message": "點右上角的拼圖圖示 → 找到 BugPack → 點圖釘。"
+  },
+  "welcomeStep2Title": {
+    "message": "localhost 已自動開始記錄"
+  },
+  "welcomeStep2Auto": {
+    "message": "$host1$ 和 $host2$ 已自動開啟 Dashcam（像行車記錄器一樣，在背景保留最近 60 秒）。",
+    "placeholders": {
+      "host1": {
+        "content": "$1",
+        "example": "localhost"
+      },
+      "host2": {
+        "content": "$2",
+        "example": "127.0.0.1"
+      }
+    }
+  },
+  "welcomeStep2Refresh": {
+    "message": "已經開著的分頁也已開始記錄；重新整理一次，可以從頭記錄得更完整。"
+  },
+  "welcomeStep2Dot": {
+    "message": "BugPack 圖示出現綠點，就代表這個分頁正在記錄。"
+  },
+  "welcomeStep3Title": {
+    "message": "遇到 Bug 時按"
+  },
+  "welcomeActionCapture": {
+    "message": "擷取最近 60 秒"
+  },
+  "welcomeActionManual": {
+    "message": "在任何網站手動錄製"
+  },
+  "welcomeShortcutUnset": {
+    "message": "未設定"
+  },
+  "welcomeShortcutUnsetHint": {
+    "message": "有快捷鍵沒設定成功（可能和其他擴充功能衝突）。"
+  },
+  "welcomeOpenShortcuts": {
+    "message": "開啟快捷鍵設定"
+  },
+  "welcomeCopyUrl": {
+    "message": "複製網址"
+  },
+  "welcomeCopied": {
+    "message": "已複製"
+  },
+  "welcomeOptionsHint": {
+    "message": "公司測試站或自訂本機網域（例如 myapp.test）？"
+  },
+  "welcomeOptionsLink": {
+    "message": "到設定頁加入"
+  },
+  "welcomePrivacyLink": {
+    "message": "隱私權政策"
+  }
+}

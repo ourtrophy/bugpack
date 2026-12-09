@@ -1,0 +1,63 @@
+{
+  "recbarLabel": {
+    "message": "BugPack recording"
+  },
+  "recbarRec": {
+    "message": "REC"
+  },
+  "recbarEvents": {
+    "message": "$count$ events",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "recbarEventsOne": {
+    "message": "1 event"
+  },
+  "recbarStop": {
+    "message": "Stop & pack"
+  },
+  "recbarStopTitle": {
+    "message": "Stop & pack ($shortcut$)",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Ctrl+Shift+E"
+      }
+    }
+  },
+  "recbarDiscard": {
+    "message": "Discard recording"
+  },
+  "recbarConfirmQuestion": {
+    "message": "Discard recording?"
+  },
+  "recbarConfirmDiscard": {
+    "message": "Discard"
+  },
+  "recbarConfirmContinue": {
+    "message": "Continue"
+  },
+  "recbarTip": {
+    "message": "Only actions from now on are recorded — reproduce the bug again."
+  },
+  "recbarTipGotIt": {
+    "message": "Got it"
+  },
+  "recbarCap": {
+    "message": "Too many events — older ones are being dropped. Stop soon."
+  },
+  "recbarSuperseded": {
+    "message": "Still recording. Press Stop & pack again to pack this recording.",
+    "description": "Shown when this recording's pack was replaced by a newer capture"
+  },
+  "recbarPackFailed": {
+    "message": "Failed to pack. Retry or discard."
+  },
+  "recbarEventsTitle": {
+    "message": "All recorded events (actions, console, network)"
+  }
+}

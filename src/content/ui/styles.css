@@ -1,0 +1,198 @@
+@config "../../../tailwind.content.config.ts";
+
+/* 保留 base 以產生 --tw-* 變數預設值（preflight 已在 config 關閉） */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 宿主元素：重設所有繼承與宿主樣式（!important 在 shadow 內宣告，優先於宿主的 !important），
+   本身 0×0、不擋滑鼠，抽屜以 fixed 自行定位 */
+:host {
+  all: initial !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  z-index: 2147483647 !important;
+  pointer-events: none !important;
+}
+
+/* 自補的重設規則包進 base layer：排在 Tailwind utilities 之前，任何 utility 類都蓋得過 */
+@layer base {
+  /* 自補 box-sizing 與邊框重設（取代 preflight 的這兩項）：
+     沒有它，Tailwind 的 border 類只設寬度不會畫線，而 button 會帶瀏覽器預設邊框 */
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: theme('colors.slate.200');
+  }
+
+  /* 沒有 preflight：表單元件預設不繼承字型、字級與顏色，這裡補上 */
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    color: inherit;
+    margin: 0;
+  }
+
+  button {
+    padding: 0;
+    cursor: pointer;
+    background-color: transparent;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* 沒有 preflight：清掉瀏覽器預設的 pre／p／ul 外距 */
+  pre,
+  p,
+  ul,
+  h2,
+  h3 {
+    margin: 0;
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+}
+
+/* 系統字型（不載入外部字型） */
+.bp-font-sans {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell,
+    'Helvetica Neue', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+  -webkit-font-smoothing: antialiased;
+}
+
+.bp-font-mono {
+  font-family:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
+    'Courier New', monospace;
+}
+
+/* 抽屜開啟：160ms 由右側 24px 滑入＋淡入；關閉直接卸載，不做過場 */
+@keyframes bp-drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.bp-drawer-in {
+  animation: bp-drawer-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── 錄製條（T017，R009）── */
+
+/* 雙層深灰陰影＋微弱外輪廓：純白頁不飄淡、雜亂彩色頁也分得出前後景 */
+.bp-recbar-shadow {
+  box-shadow:
+    0 10px 25px -5px rgba(15, 23, 42, 0.2),
+    0 4px 10px -2px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+/* 拖曳中：抬升陰影＋淡藍外輪廓 */
+.bp-recbar-shadow-dragging {
+  box-shadow:
+    0 18px 36px -6px rgba(15, 23, 42, 0.28),
+    0 6px 14px -2px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(37, 99, 235, 0.25);
+}
+
+/* 紅點：1.6s 平穩呼吸，透明度 1 ↔ 0.35（不歸零，不像燈熄滅） */
+@keyframes bp-rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.bp-rec-dot {
+  animation: bp-rec-pulse 1.6s ease-in-out infinite;
+}
+
+/* 放開後吸附到角落：180ms，與抽屜滑入同曲線 */
+.bp-recbar-snap {
+  transition:
+    left 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    top 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 「被取代」資訊條（T028，R013 第 2.3 節）：一出現就完全不透明，最後 180ms 淡出，
+   8000ms 時由 JS 卸載；內緣 2px 細進度條 8 秒內線性收縮，暗示會自己收起 */
+@keyframes bp-superseded-fade {
+  0%,
+  97.75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes bp-superseded-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.bp-superseded-strip {
+  animation: bp-superseded-fade 8000ms linear forwards;
+}
+
+.bp-superseded-bar {
+  animation: bp-superseded-bar 8000ms linear forwards;
+}
+
+/* 減少動態：取消動畫與過場（spinner 也停住）；錄製條紅點改靜態 */
+@media (prefers-reduced-motion: reduce) {
+  /* 「被取代」資訊條：不可被下面的 0.01ms＋forwards 直接跳到 opacity 0（會整條隱形）；進度條不顯示 */
+  .bp-superseded-strip {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
+  .bp-superseded-bar {
+    display: none !important;
+  }
+
+  /* 紅點停閃，改靜態淡紅外暈表示錄製中 */
+  .bp-rec-dot {
+    animation: none !important;
+    opacity: 1 !important;
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25);
+  }
+
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    /* 0s：<mark> 切換目前這處時顏色立即落定（T009 第 1 輪退件第 2 點） */
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

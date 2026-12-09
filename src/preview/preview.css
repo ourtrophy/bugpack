@@ -1,0 +1,40 @@
+/* 預覽分頁樣式（T011）：用 pages 的 Tailwind 設定（正常 preflight），不可匯入 content 的 styles.css
+   抽屜元件用到的自訂 class（bp-font-sans、bp-font-mono、bp-drawer-in）在這裡自行定義等價樣式 */
+@config "../../tailwind.pages.config.ts";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 系統字型（不載入外部字型）：堆疊照抄 src/content/ui/styles.css、options.css
+   放在 utilities 層，才能搭配變體使用 */
+@layer utilities {
+  .bp-font-sans {
+    font-family:
+      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell,
+      'Helvetica Neue', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .bp-font-mono {
+    font-family:
+      ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
+      'Courier New', monospace;
+  }
+}
+
+/* 預覽分頁不做側邊滑入（Drawer variant="page" 不掛這個 class，這裡定義成 no-op 保底） */
+.bp-drawer-in {
+  animation: none;
+}
+
+/* 減少動態：transition-duration 用 0s，全文模式 <mark> 切換立即落定（對齊 styles.css） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

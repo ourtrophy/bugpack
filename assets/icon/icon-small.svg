@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
+  <!-- 1. 主封箱外殼：#2563EB（14x14，落在 x:0..14, y:2..16；右上讓出 2px 給徽章） -->
+  <rect x="0" y="2" width="14" height="14" rx="3" fill="#2563EB" />
+
+  <!-- 2. 頂部垂直封箱膠帶：#DBEAFE（2x4，頂邊齊平 y=2，右距白圈 2px、底距紀錄條 2px） -->
+  <rect x="5" y="2" width="2" height="4" fill="#DBEAFE" />
+
+  <!-- 3. 左下第 1 條白色紀錄條（較長）：#FFFFFF（6x2，無圓角確保純白不發虛） -->
+  <rect x="2" y="8" width="6" height="2" fill="#FFFFFF" />
+
+  <!-- 4. 左下第 2 條白色紀錄條（較短）：#FFFFFF（4x2，與第 1 條及左／底邊皆保持 2px 藍距） -->
+  <rect x="2" y="12" width="4" height="2" fill="#FFFFFF" />
+
+  <!-- 5. 右上異常徽章白圈：#FFFFFF 實心圓角方（7x7, rx=3，覆蓋 x:9..16, y:0..7；嚴禁改透明挖空） -->
+  <rect x="9" y="0" width="7" height="7" rx="3" fill="#FFFFFF" />
+
+  <!-- 6. 右上異常徽章紅點：#DC2626（3x3，四周皆有 2px 純白隔離，無圓角確保 9 顆像素滿色） -->
+  <rect x="11" y="2" width="3" height="3" fill="#DC2626" />
+</svg>

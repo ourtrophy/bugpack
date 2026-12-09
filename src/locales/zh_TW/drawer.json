@@ -1,0 +1,284 @@
+{
+  "drawerTitle": {
+    "message": "BugPack"
+  },
+  "drawerClose": {
+    "message": "關閉"
+  },
+  "drawerModeDashcam": {
+    "message": "Dashcam"
+  },
+  "drawerModeManual": {
+    "message": "手動錄製"
+  },
+  "drawerLastSeconds": {
+    "message": "最近 $count$ 秒",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerLastOneSecond": {
+    "message": "最近 1 秒"
+  },
+  "drawerPacking": {
+    "message": "正在整理時間軸並遮蔽敏感資料…"
+  },
+  "drawerRedactedCount": {
+    "message": "已自動遮蔽 $count$ 處",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerRedactedOne": {
+    "message": "已自動遮蔽 1 處"
+  },
+  "drawerNoSensitive": {
+    "message": "未偵測到敏感資料"
+  },
+  "drawerReviewWarning": {
+    "message": "自動遮蔽無法保證零遺漏，送出前請再檢查一次。"
+  },
+  "drawerViewFullText": {
+    "message": "檢視全文"
+  },
+  "drawerBackToSummary": {
+    "message": "返回摘要"
+  },
+  "drawerFullTextLabel": {
+    "message": "全文（唯讀）"
+  },
+  "drawerNavCount": {
+    "message": "遮蔽 $count$ 處",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerNavOne": {
+    "message": "遮蔽 1 處"
+  },
+  "drawerNavNone": {
+    "message": "未偵測到敏感資料"
+  },
+  "drawerNavPrev": {
+    "message": "上一處"
+  },
+  "drawerNavNext": {
+    "message": "下一處"
+  },
+  "drawerNavPrevLabel": {
+    "message": "上一處遮蔽"
+  },
+  "drawerNavNextLabel": {
+    "message": "下一處遮蔽"
+  },
+  "drawerE1Title": {
+    "message": "沒有擷取到 Console 錯誤或失敗的 API"
+  },
+  "drawerE1Reason1": {
+    "message": "錯誤可能發生得更早，或頁面已重新載入（重新載入會清除紀錄）。"
+  },
+  "drawerE1Reason2": {
+    "message": "問題可能不在前端（例如版面或顯示問題）。"
+  },
+  "drawerE1Hint": {
+    "message": "提示：開始手動錄製（$shortcut$），再重現一次。",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerE2Title": {
+    "message": "這段時間內沒有記錄到任何事件"
+  },
+  "drawerE2Body": {
+    "message": "重新整理頁面會清除紀錄。如果這個分頁在安裝 BugPack 之前就已開啟，請重新整理後再試一次。"
+  },
+  "drawerE2Hint": {
+    "message": "或按 $shortcut$ 開始手動錄製。",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerShortcutUnsetHint": {
+    "message": "手動錄製快捷鍵尚未設定，可能已被其他擴充功能使用，請到 chrome://extensions/shortcuts 設定。"
+  },
+  "drawerCaptured": {
+    "message": "已擷取"
+  },
+  "drawerConsoleErrors": {
+    "message": "Console 錯誤"
+  },
+  "drawerRepeated": {
+    "message": "$count$ 筆重複",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerFailedApis": {
+    "message": "失敗的 API"
+  },
+  "drawerSuspectedBusinessErrors": {
+    "message": "疑似業務錯誤"
+  },
+  "drawerUserActions": {
+    "message": "使用者操作"
+  },
+  "drawerEstimatedTokens": {
+    "message": "預估 token 數"
+  },
+  "drawerTokensValue": {
+    "message": "約 $count$ 個 token",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerNoteLabel": {
+    "message": "一句話說明（選填）"
+  },
+  "drawerNotePlaceholder": {
+    "message": "例如：按下儲存後頁面變成空白"
+  },
+  "drawerPresetLabel": {
+    "message": "Prompt 範本"
+  },
+  "drawerPresetGeneric": {
+    "message": "通用"
+  },
+  "drawerPresetReactNext": {
+    "message": "React / Next.js"
+  },
+  "drawerPresetBackend": {
+    "message": "後端 / API"
+  },
+  "drawerLimitsToggle": {
+    "message": "已知限制"
+  },
+  "drawerNotCaptured": {
+    "message": "未擷取：$items$",
+    "placeholders": {
+      "items": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerLateInjection": {
+    "message": "BugPack 在這個頁面載入後才啟動，較早的請求可能沒有記錄到。"
+  },
+  "drawerLimit1": {
+    "message": "手動錄製：只會擷取開始之後的事件。"
+  },
+  "drawerLimit2": {
+    "message": "手動錄製：換頁或重新載入會結束錄製。"
+  },
+  "drawerLimit3": {
+    "message": "不擷取跨來源 iframe、WebSocket、串流（SSE）與 sendBeacon。"
+  },
+  "drawerLimit4": {
+    "message": "如果頁面在 BugPack 載入前就先取得了 fetch，那些請求不會被記錄。"
+  },
+  "drawerLimit5": {
+    "message": "自動遮蔽無法保證零遺漏，送出前請再檢查一次。"
+  },
+  "drawerLimit6": {
+    "message": "AI token 數為估計值，中日韓文字與程式碼通常會低估。"
+  },
+  "drawerCopy": {
+    "message": "複製給 AI"
+  },
+  "drawerCopied": {
+    "message": "已複製，可貼到 Claude Code、Cursor 或 Windsurf"
+  },
+  "drawerCopyHelper": {
+    "message": "可貼到 Claude Code、Cursor 或 Windsurf"
+  },
+  "drawerCopyFailedTitle": {
+    "message": "無法自動複製。"
+  },
+  "drawerCopyFailedBody": {
+    "message": "已選取上方全文，請按 Ctrl+C（或 Cmd+C）複製。"
+  },
+  "drawerDownloadMd": {
+    "message": "下載 .md"
+  },
+  "drawerOpenInNewTab": {
+    "message": "在新分頁開啟"
+  },
+  "drawerOpenTabFailed": {
+    "message": "無法開啟新分頁，請改用「下載 .md」。"
+  },
+  "drawerMissedRedactionPrefix": {
+    "message": "發現沒遮到的？"
+  },
+  "drawerOpenBlacklistLink": {
+    "message": "到設定頁加入自訂黑名單"
+  },
+  "drawerManualDuration": {
+    "message": "共 $count$ 秒",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "15"
+      }
+    }
+  },
+  "drawerManualOneSecond": {
+    "message": "共 1 秒"
+  },
+  "drawerKindJwt": {
+    "message": "JWT"
+  },
+  "drawerKindToken": {
+    "message": "Token"
+  },
+  "drawerKindApiKey": {
+    "message": "API 金鑰"
+  },
+  "drawerKindAwsKey": {
+    "message": "AWS 金鑰"
+  },
+  "drawerKindGhToken": {
+    "message": "GitHub Token"
+  },
+  "drawerKindHeader": {
+    "message": "標頭"
+  },
+  "drawerKindParam": {
+    "message": "網址參數"
+  },
+  "drawerKindField": {
+    "message": "敏感欄位"
+  },
+  "drawerKindEmail": {
+    "message": "Email"
+  },
+  "drawerKindCard": {
+    "message": "信用卡號"
+  },
+  "drawerKindCustom": {
+    "message": "自訂黑名單"
+  },
+  "drawerKindInput": {
+    "message": "敏感輸入"
+  }
+}

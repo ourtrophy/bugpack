@@ -1,0 +1,66 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`formatMarkdown：快照 > 完整 payload（http、GraphQL、tRPC、network、aborted、context、去重、Not captured、lateInjection、dropped） 1`] = `
+"You are debugging a web app. Below is a redacted timeline of user actions, API calls, and console errors leading up to a bug.
+Identify the most likely root cause and propose a concrete fix.
+
+## Bug Repro Timeline
+- **URL**: \`http://localhost:3000/checkout\` | **Viewport**: \`1440x900\`
+- **User Agent**: \`Mozilla/5.0 (Windows NT 10.0) Chrome/140.0\`
+- **Mode**: dashcam | **Duration**: 42s
+- **User Note**: Pay button freezes after applying coupon
+- **Security**: Redacted 0 items (best effort — please review before sending)
+
+### API Calls
+| # | Method | URL | Status | Time | Note |
+|---|---|---|---|---|---|
+| 3 | \`GET\` | \`/api/ctx\` | 200 | 120ms |  |
+| 4 | \`POST\` | \`/api/http\` | 500 | 120ms | FAIL (http) |
+| 5 | \`POST\` | \`/api/gql\` | 200 | 120ms | FAIL (graphql) |
+| 6 | \`POST\` | \`/api/trpc\` | 200 | 120ms | FAIL (trpc) |
+| 7 | \`POST\` | \`/api/netfail\` | 0 | 5ms | FAIL (network) |
+| 8 | \`POST\` | \`/api/abort\` | 0 | 30ms | aborted |
+
+### Timeline
+1. \`[00:00]\` **Input** \`#coupon\` -> \`"VIP2026"\`
+2. \`[00:01]\` **Click** \`button[data-testid="apply"]\` ("Apply")
+3. \`[00:02]\` **API OK (200)** \`GET http://localhost:3000/api/ctx\` (120ms)
+   - Res: \`{"ok":true}\`
+4. \`[00:03]\` **API FAIL (500)** \`POST http://localhost:3000/api/http\` (120ms)
+   - Req: \`{"code":"VIP2026"}\`
+   - Res: \`{"error":"COUPON_EXPIRED"}\`
+5. \`[00:04]\` **API FAIL (200, GraphQL errors)** \`POST http://localhost:3000/api/gql\` (120ms)
+   - Res: \`{"errors":[{"message":"Not found"}]}\`
+6. \`[00:05]\` **API FAIL (200, tRPC error)** \`POST http://localhost:3000/api/trpc\` (120ms)
+   - Res: \`{"error":{"code":-32600}}\`
+   - (body truncated)
+7. \`[00:06]\` **API FAIL (0, network)** \`POST http://localhost:3000/api/netfail\` (5ms)
+   - Hint: Request failed before a response: possibly CORS, Mixed Content, or blocked by the browser / an extension
+8. \`[00:07]\` **API ABORTED** \`POST http://localhost:3000/api/abort\` (30ms)
+9. \`[00:08]\` **Console Error (x3)**: \`TypeError: Cannot read properties of null (reading 'discount')\`
+   - Stack:
+     - \`at applyCoupon (Checkout.tsx:142:18)\`
+     - \`at onClick (Button.tsx:10:5)\`
+10. \`[00:09]\` **Console Warn**: \`Deprecated API\`
+11. \`[01:05]\` **Navigation** \`/checkout\` -> \`/done\`
+
+Note: Capture started after the page had loaded; earlier requests, or requests made via fetch references saved before capture started, may be missing.
+Older events dropped: 12
+Not captured: iframe, WebSocket
+"
+`;
+
+exports[`formatMarkdown：快照 > 最小 payload（沒有選填段落） 1`] = `
+"You are debugging a web app. Below is a redacted timeline of user actions, API calls, and console errors leading up to a bug.
+Identify the most likely root cause and propose a concrete fix.
+
+## Bug Repro Timeline
+- **URL**: \`http://localhost:3000/checkout\` | **Viewport**: \`1440x900\`
+- **User Agent**: \`Mozilla/5.0 (Windows NT 10.0) Chrome/140.0\`
+- **Mode**: dashcam | **Duration**: 42s
+- **Security**: Redacted 0 items (best effort — please review before sending)
+
+### Timeline
+(no events captured)
+"
+`;

@@ -1,0 +1,34 @@
+@config "../../tailwind.pages.config.ts";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 系統字型（不載入外部字型）：堆疊照抄 src/content/ui/styles.css，與設定頁一致
+   放在 utilities 層，才能搭配 placeholder: 等變體使用 */
+@layer utilities {
+  .bp-font-sans {
+    font-family:
+      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell,
+      'Helvetica Neue', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .bp-font-mono {
+    font-family:
+      ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
+      'Courier New', monospace;
+  }
+}
+
+/* 減少動態：取消過場（複製成功換色、折疊箭頭旋轉改為瞬間切換） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

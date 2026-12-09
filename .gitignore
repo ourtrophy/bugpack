@@ -1,0 +1,12 @@
+node_modules/
+.agent-office/
+.env
+.env.*
+dist/
+dist-e2e/
+.claude/shots/
+test-results/
+playwright-report/
+*.log
+.claude/worktrees
+release/

@@ -1,0 +1,242 @@
+{
+  "optionsTitle": {
+    "message": "BugPack 設定"
+  },
+  "optionsDomainsTitle": {
+    "message": "Dashcam 網域"
+  },
+  "optionsDomainsDesc": {
+    "message": "BugPack 會在這些網域的背景保留最近 60 秒的紀錄。資料只存在這台電腦。"
+  },
+  "optionsDomainInputLabel": {
+    "message": "要加入的網域"
+  },
+  "optionsDomainPlaceholder": {
+    "message": "例如 staging.mycompany.com"
+  },
+  "optionsAddAndGrant": {
+    "message": "加入並授權"
+  },
+  "optionsIncludeHttp": {
+    "message": "也包含 http"
+  },
+  "optionsWillGrant": {
+    "message": "將會授權："
+  },
+  "optionsErrTooBroad": {
+    "message": "範圍太大：這會讓 BugPack 存取太多網站。"
+  },
+  "optionsErrInvalid": {
+    "message": "這看起來不是有效的網域。"
+  },
+  "optionsErrExample": {
+    "message": "請輸入完整網域，例如 staging.mycompany.com"
+  },
+  "optionsDeniedTitle": {
+    "message": "Chrome 沒有給予權限，所以無法在 $host$ 開啟 Dashcam。",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "staging.mycompany.com"
+      }
+    }
+  },
+  "optionsDeniedHint": {
+    "message": "可以再按一次「加入並授權」，或改用手動錄製（任何網站都能用，不需要權限）。"
+  },
+  "optionsAddedReload": {
+    "message": "已加入。請重新整理該網站的分頁，Dashcam 才會開始記錄。"
+  },
+  "optionsPrefilled": {
+    "message": "已為你填入 $host$，按「加入並授權」即可開啟 Dashcam。",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "staging.mycompany.com"
+      }
+    }
+  },
+  "optionsColDomain": {
+    "message": "網域"
+  },
+  "optionsColStatus": {
+    "message": "啟用"
+  },
+  "optionsColActions": {
+    "message": "操作"
+  },
+  "optionsBuiltinTag": {
+    "message": "（預設）"
+  },
+  "optionsStatusDisabled": {
+    "message": "已停用"
+  },
+  "optionsStatusRevoked": {
+    "message": "權限已失效"
+  },
+  "optionsRemove": {
+    "message": "移除"
+  },
+  "optionsRegrant": {
+    "message": "重新授權"
+  },
+  "optionsToggleLabel": {
+    "message": "在 $pattern$ 啟用 Dashcam",
+    "placeholders": {
+      "pattern": {
+        "content": "$1",
+        "example": "*://localhost/*"
+      }
+    }
+  },
+  "optionsRemoveLabel": {
+    "message": "移除 $pattern$",
+    "placeholders": {
+      "pattern": {
+        "content": "$1",
+        "example": "https://staging.mycompany.com/*"
+      }
+    }
+  },
+  "optionsRegrantLabel": {
+    "message": "重新授權 $pattern$",
+    "placeholders": {
+      "pattern": {
+        "content": "$1",
+        "example": "https://staging.mycompany.com/*"
+      }
+    }
+  },
+  "optionsEmpty": {
+    "message": "公司或客戶的測試站可以在上面加入。"
+  },
+  "optionsSaved": {
+    "message": "已儲存"
+  },
+  "optionsSavedOneItem": {
+    "message": "已儲存 · 1 項"
+  },
+  "optionsSavedItems": {
+    "message": "已儲存 · $count$ 項",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "optionsSaveFailed": {
+    "message": "儲存失敗，請重試。"
+  },
+  "optionsLoadFailed": {
+    "message": "讀不到設定，請重試或重新開啟這個頁面。"
+  },
+  "optionsRetry": {
+    "message": "重試"
+  },
+  "optionsHtmlLang": {
+    "message": "zh-TW"
+  },
+  "optionsShortcutsTitle": {
+    "message": "快捷鍵"
+  },
+  "optionsShortcutCapture": {
+    "message": "擷取最近 60 秒"
+  },
+  "optionsShortcutManual": {
+    "message": "開始／停止手動錄製"
+  },
+  "optionsShortcutUnset": {
+    "message": "未設定"
+  },
+  "optionsShortcutUnsetReason": {
+    "message": "這組按鍵可能已被其他擴充功能使用。"
+  },
+  "optionsOpenShortcuts": {
+    "message": "開啟快捷鍵設定"
+  },
+  "optionsCopyUrl": {
+    "message": "複製網址"
+  },
+  "optionsCopied": {
+    "message": "已複製"
+  },
+  "optionsRedactionTitle": {
+    "message": "自動遮蔽"
+  },
+  "optionsRedactAlways": {
+    "message": "金鑰、Token、密碼、標頭一律遮蔽（無法關閉）。"
+  },
+  "optionsRedactPii": {
+    "message": "遮蔽 Email 和信用卡號"
+  },
+  "optionsBlacklistLabel": {
+    "message": "自訂黑名單"
+  },
+  "optionsBlacklistHint": {
+    "message": "公司網域、專案代號、客戶名稱，一行一個。"
+  },
+  "optionsBlacklistRules": {
+    "message": "不分大小寫，比對到的文字會換成 [REDACTED_CUSTOM]。"
+  },
+  "optionsBlacklistPlaceholder": {
+    "message": "例如 ProjectFalcon"
+  },
+  "optionsBlacklistSkipped": {
+    "message": "已略過太短的項目：$items$",
+    "placeholders": {
+      "items": {
+        "content": "$1",
+        "example": "a、x"
+      }
+    }
+  },
+  "optionsRulesSourcePrefix": {
+    "message": "遮蔽規則是開源的："
+  },
+  "optionsRulesSourceLink": {
+    "message": "查看規則原始碼"
+  },
+  "optionsOutputTitle": {
+    "message": "輸出"
+  },
+  "optionsDefaultPreset": {
+    "message": "預設 Prompt 範本"
+  },
+  "optionsDefaultPresetHint": {
+    "message": "抽屜一開始會選這個範本，每次擷取還是可以切換。"
+  },
+  "optionsMaxBody": {
+    "message": "API 內容長度上限"
+  },
+  "optionsMaxBodyHint": {
+    "message": "長一點能給 AI 更多內容，但會用掉更多 token。"
+  },
+  "optionsMaxBody2048": {
+    "message": "2,048 字元"
+  },
+  "optionsMaxBody5120": {
+    "message": "5,120 字元"
+  },
+  "optionsAboutTitle": {
+    "message": "關於"
+  },
+  "optionsAboutDesc": {
+    "message": "錄製與遮蔽都在瀏覽器裡完成。資料只存在這台電腦，除非你自己貼到別的地方。"
+  },
+  "optionsAboutLinksLabel": {
+    "message": "相關連結"
+  },
+  "optionsLinkPrivacy": {
+    "message": "隱私說明"
+  },
+  "optionsLinkSource": {
+    "message": "原始碼"
+  },
+  "optionsLinkIssues": {
+    "message": "回報問題"
+  },
+  "optionsDonatePrefix": {
+    "message": "覺得好用？可以請我們喝杯咖啡："
+  }
+}

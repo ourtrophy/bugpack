@@ -1,0 +1,62 @@
+{
+  "recbarLabel": {
+    "message": "BugPack 錄製中"
+  },
+  "recbarRec": {
+    "message": "REC"
+  },
+  "recbarEvents": {
+    "message": "$count$ 個事件",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "recbarEventsOne": {
+    "message": "1 個事件"
+  },
+  "recbarStop": {
+    "message": "停止並打包"
+  },
+  "recbarStopTitle": {
+    "message": "停止並打包（$shortcut$）",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Ctrl+Shift+E"
+      }
+    }
+  },
+  "recbarDiscard": {
+    "message": "放棄錄製"
+  },
+  "recbarConfirmQuestion": {
+    "message": "放棄這次錄製？"
+  },
+  "recbarConfirmDiscard": {
+    "message": "確定放棄"
+  },
+  "recbarConfirmContinue": {
+    "message": "繼續錄"
+  },
+  "recbarTip": {
+    "message": "只記錄從現在開始的操作，請重現一次 Bug。"
+  },
+  "recbarTipGotIt": {
+    "message": "知道了"
+  },
+  "recbarCap": {
+    "message": "事件太多，較早的記錄正在被丟掉，建議盡快停止。"
+  },
+  "recbarSuperseded": {
+    "message": "仍在錄製中。再按一次「停止並打包」就會打包這段錄製。"
+  },
+  "recbarPackFailed": {
+    "message": "打包失敗，請重試或放棄。"
+  },
+  "recbarEventsTitle": {
+    "message": "所有記錄到的事件（操作、Console、網路）"
+  }
+}

@@ -1,0 +1,68 @@
+/* Popup 樣式（T012）：用 pages 的 Tailwind 設定（正常 preflight），不可匯入 content 的 styles.css */
+@config "../../tailwind.pages.config.ts";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 固定亮色（全產品都是亮色，不做 dark）：系統開深色主題時也不露黑底、不出現深色捲軸
+   寬度鎖 320px：七種狀態切換時不左右跳動 */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 320px;
+  background-color: #ffffff;
+  color: #0f172a;
+  color-scheme: light;
+  overflow-x: hidden;
+}
+
+/* 系統字型（不載入外部字型）：堆疊照抄 src/options/options.css
+   放在 utilities 層，才能搭配變體使用 */
+@layer utilities {
+  .bp-font-sans {
+    font-family:
+      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell,
+      'Helvetica Neue', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .bp-font-mono {
+    font-family:
+      ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono',
+      'Courier New', monospace;
+  }
+}
+
+/* 狀態 D 的錄製紅點：與網頁內錄製條同一個節奏（1.6s，1 ↔ 0.35） */
+@keyframes bp-rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.bp-rec-dot {
+  animation: bp-rec-pulse 1.6s ease-in-out infinite;
+}
+
+/* 減少動態：紅點停閃改靜態淡紅外暈，過場一律瞬間完成 */
+@media (prefers-reduced-motion: reduce) {
+  .bp-rec-dot {
+    animation: none !important;
+    opacity: 1 !important;
+    box-shadow: 0 0 0 3px #fecaca;
+  }
+
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

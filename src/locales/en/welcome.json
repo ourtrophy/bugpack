@@ -1,0 +1,76 @@
+{
+  "welcomeHtmlLang": {
+    "message": "en",
+    "description": "html lang attribute of the welcome page; do not translate"
+  },
+  "welcomeDocTitle": {
+    "message": "Welcome to BugPack"
+  },
+  "welcomeTitle": {
+    "message": "BugPack is installed"
+  },
+  "welcomeSubtitle": {
+    "message": "When a bug happens, press once to pack your recent actions, errors and API calls for AI. Your data stays on this computer."
+  },
+  "welcomeStep1Title": {
+    "message": "Pin the icon to your toolbar"
+  },
+  "welcomeStep1Body": {
+    "message": "Click the puzzle icon at the top right → find BugPack → click the pin."
+  },
+  "welcomeStep2Title": {
+    "message": "Your localhost tabs are already recorded"
+  },
+  "welcomeStep2Auto": {
+    "message": "Dashcam is already on for $host1$ and $host2$ (like a car dashcam, it keeps the last 60 seconds in the background).",
+    "placeholders": {
+      "host1": {
+        "content": "$1",
+        "example": "localhost"
+      },
+      "host2": {
+        "content": "$2",
+        "example": "127.0.0.1"
+      }
+    }
+  },
+  "welcomeStep2Refresh": {
+    "message": "Tabs that were already open are recorded too. Reload them once to capture everything from the start."
+  },
+  "welcomeStep2Dot": {
+    "message": "A green dot on the BugPack icon means this tab is being recorded."
+  },
+  "welcomeStep3Title": {
+    "message": "When you hit a bug, press"
+  },
+  "welcomeActionCapture": {
+    "message": "Capture the last 60 seconds"
+  },
+  "welcomeActionManual": {
+    "message": "Record manually on any site"
+  },
+  "welcomeShortcutUnset": {
+    "message": "Not set"
+  },
+  "welcomeShortcutUnsetHint": {
+    "message": "A shortcut couldn't be assigned (another extension may be using it)."
+  },
+  "welcomeOpenShortcuts": {
+    "message": "Open shortcut settings"
+  },
+  "welcomeCopyUrl": {
+    "message": "Copy URL"
+  },
+  "welcomeCopied": {
+    "message": "Copied"
+  },
+  "welcomeOptionsHint": {
+    "message": "Company test site or custom local domain (e.g. myapp.test)?"
+  },
+  "welcomeOptionsLink": {
+    "message": "Add it in Settings"
+  },
+  "welcomePrivacyLink": {
+    "message": "Privacy policy"
+  }
+}

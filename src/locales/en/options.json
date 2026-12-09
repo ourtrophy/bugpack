@@ -1,0 +1,242 @@
+{
+  "optionsTitle": {
+    "message": "BugPack Settings"
+  },
+  "optionsDomainsTitle": {
+    "message": "Dashcam domains"
+  },
+  "optionsDomainsDesc": {
+    "message": "BugPack keeps the last 60 seconds in the background on these domains. Data stays on this computer."
+  },
+  "optionsDomainInputLabel": {
+    "message": "Domain to add"
+  },
+  "optionsDomainPlaceholder": {
+    "message": "e.g. staging.mycompany.com"
+  },
+  "optionsAddAndGrant": {
+    "message": "Add & grant permission"
+  },
+  "optionsIncludeHttp": {
+    "message": "Also include http"
+  },
+  "optionsWillGrant": {
+    "message": "Will grant:"
+  },
+  "optionsErrTooBroad": {
+    "message": "Too broad: this would let BugPack access too many sites."
+  },
+  "optionsErrInvalid": {
+    "message": "This doesn't look like a valid domain."
+  },
+  "optionsErrExample": {
+    "message": "Enter a full domain, for example staging.mycompany.com"
+  },
+  "optionsDeniedTitle": {
+    "message": "Chrome didn't grant permission, so Dashcam can't run on $host$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "staging.mycompany.com"
+      }
+    }
+  },
+  "optionsDeniedHint": {
+    "message": "You can press “Add & grant permission” again, or use manual recording instead (works on any site, no permission needed)."
+  },
+  "optionsAddedReload": {
+    "message": "Added. Reload that site's open tabs to start Dashcam there."
+  },
+  "optionsPrefilled": {
+    "message": "We filled in $host$ for you. Press “Add & grant permission” to turn on Dashcam.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "staging.mycompany.com"
+      }
+    }
+  },
+  "optionsColDomain": {
+    "message": "Domain"
+  },
+  "optionsColStatus": {
+    "message": "Enabled"
+  },
+  "optionsColActions": {
+    "message": "Actions"
+  },
+  "optionsBuiltinTag": {
+    "message": "(Default)"
+  },
+  "optionsStatusDisabled": {
+    "message": "Disabled"
+  },
+  "optionsStatusRevoked": {
+    "message": "Permission revoked"
+  },
+  "optionsRemove": {
+    "message": "Remove"
+  },
+  "optionsRegrant": {
+    "message": "Re-grant"
+  },
+  "optionsToggleLabel": {
+    "message": "Dashcam on $pattern$",
+    "placeholders": {
+      "pattern": {
+        "content": "$1",
+        "example": "*://localhost/*"
+      }
+    }
+  },
+  "optionsRemoveLabel": {
+    "message": "Remove $pattern$",
+    "placeholders": {
+      "pattern": {
+        "content": "$1",
+        "example": "https://staging.mycompany.com/*"
+      }
+    }
+  },
+  "optionsRegrantLabel": {
+    "message": "Re-grant permission for $pattern$",
+    "placeholders": {
+      "pattern": {
+        "content": "$1",
+        "example": "https://staging.mycompany.com/*"
+      }
+    }
+  },
+  "optionsEmpty": {
+    "message": "Add your company's or clients' test sites above."
+  },
+  "optionsSaved": {
+    "message": "Saved"
+  },
+  "optionsSavedOneItem": {
+    "message": "Saved · 1 item"
+  },
+  "optionsSavedItems": {
+    "message": "Saved · $count$ items",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "optionsSaveFailed": {
+    "message": "Couldn't save. Please try again."
+  },
+  "optionsLoadFailed": {
+    "message": "Couldn't load your settings. Try again, or reopen this page."
+  },
+  "optionsRetry": {
+    "message": "Try again"
+  },
+  "optionsHtmlLang": {
+    "message": "en"
+  },
+  "optionsShortcutsTitle": {
+    "message": "Keyboard shortcuts"
+  },
+  "optionsShortcutCapture": {
+    "message": "Capture the last 60 seconds"
+  },
+  "optionsShortcutManual": {
+    "message": "Start / stop manual recording"
+  },
+  "optionsShortcutUnset": {
+    "message": "Not set"
+  },
+  "optionsShortcutUnsetReason": {
+    "message": "Another extension may already use this key."
+  },
+  "optionsOpenShortcuts": {
+    "message": "Open shortcut settings"
+  },
+  "optionsCopyUrl": {
+    "message": "Copy URL"
+  },
+  "optionsCopied": {
+    "message": "Copied"
+  },
+  "optionsRedactionTitle": {
+    "message": "Auto-redaction"
+  },
+  "optionsRedactAlways": {
+    "message": "Keys, tokens, passwords and headers are always redacted (can't be turned off)."
+  },
+  "optionsRedactPii": {
+    "message": "Redact email addresses and credit card numbers"
+  },
+  "optionsBlacklistLabel": {
+    "message": "Custom blocklist"
+  },
+  "optionsBlacklistHint": {
+    "message": "Company domains, project code names, client names — one per line."
+  },
+  "optionsBlacklistRules": {
+    "message": "Not case-sensitive. Matches are replaced with [REDACTED_CUSTOM]."
+  },
+  "optionsBlacklistPlaceholder": {
+    "message": "e.g. ProjectFalcon"
+  },
+  "optionsBlacklistSkipped": {
+    "message": "Skipped (too short): $items$",
+    "placeholders": {
+      "items": {
+        "content": "$1",
+        "example": "a, x"
+      }
+    }
+  },
+  "optionsRulesSourcePrefix": {
+    "message": "The redaction rules are open source:"
+  },
+  "optionsRulesSourceLink": {
+    "message": "View rule source"
+  },
+  "optionsOutputTitle": {
+    "message": "Output"
+  },
+  "optionsDefaultPreset": {
+    "message": "Default prompt preset"
+  },
+  "optionsDefaultPresetHint": {
+    "message": "The drawer starts with this preset. You can still switch it for each capture."
+  },
+  "optionsMaxBody": {
+    "message": "Max API body length"
+  },
+  "optionsMaxBodyHint": {
+    "message": "Longer bodies give AI more context but use more tokens."
+  },
+  "optionsMaxBody2048": {
+    "message": "2,048 characters"
+  },
+  "optionsMaxBody5120": {
+    "message": "5,120 characters"
+  },
+  "optionsAboutTitle": {
+    "message": "About"
+  },
+  "optionsAboutDesc": {
+    "message": "Recording and redaction run in your browser. Data stays on this computer until you paste it somewhere yourself."
+  },
+  "optionsAboutLinksLabel": {
+    "message": "Links"
+  },
+  "optionsLinkPrivacy": {
+    "message": "Privacy"
+  },
+  "optionsLinkSource": {
+    "message": "Source code"
+  },
+  "optionsLinkIssues": {
+    "message": "Report a problem"
+  },
+  "optionsDonatePrefix": {
+    "message": "Find it useful? Buy us a coffee:"
+  }
+}

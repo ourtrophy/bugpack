@@ -1,0 +1,17 @@
+{
+  "extName": {
+    "message": "BugPack - 給 AI 的網頁 Bug 時間軸"
+  },
+  "extDescription": {
+    "message": "免費開源。擷取最近 60 秒的點擊、Console 錯誤與失敗的 API，在本機自動遮蔽常見機密（盡力而為），一鍵複製給 AI 工具。"
+  },
+  "actionTitle": {
+    "message": "BugPack - 擷取 Bug 時間軸"
+  },
+  "cmdCaptureDashcam": {
+    "message": "擷取最近 60 秒（Dashcam）"
+  },
+  "cmdToggleManualRec": {
+    "message": "開始／停止手動錄製"
+  }
+}

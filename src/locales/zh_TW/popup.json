@@ -1,0 +1,156 @@
+{
+  "popupHtmlLang": {
+    "message": "zh-TW",
+    "description": "html lang attribute of the popup; do not translate"
+  },
+  "popupSettings": {
+    "message": "設定"
+  },
+  "popupLoadError": {
+    "message": "讀不到 BugPack 目前的狀態，請關掉這個視窗再開一次。"
+  },
+  "popupATitle": {
+    "message": "Dashcam 記錄中"
+  },
+  "popupBuffered": {
+    "message": "已保留 $count$ 秒",
+    "placeholders": {
+      "count": { "content": "$1", "example": "42" }
+    }
+  },
+  "popupBufferedFull": {
+    "message": "最近 60 秒"
+  },
+  "popupCapture": {
+    "message": "擷取最近 60 秒"
+  },
+  "popupStartManual": {
+    "message": "開始手動錄製"
+  },
+  "popupBTitle": {
+    "message": "這個分頁還沒開始記錄"
+  },
+  "popupBDesc": {
+    "message": "安裝或加入網域之前就開著的分頁，要重新整理一次才會開始記錄。"
+  },
+  "popupReload": {
+    "message": "重新整理並開始記錄"
+  },
+  "popupUseManual": {
+    "message": "改用手動錄製"
+  },
+  "popupCTitle": {
+    "message": "這個網站沒有開啟 Dashcam"
+  },
+  "popupCDesc": {
+    "message": "手動錄製在任何網站都能用。"
+  },
+  "popupEnableOn": {
+    "message": "在 $host$ 開啟 Dashcam",
+    "placeholders": {
+      "host": { "content": "$1", "example": "staging.example.com" }
+    }
+  },
+  "popupRecording": {
+    "message": "錄製中"
+  },
+  "popupEvents": {
+    "message": "$count$ 個事件",
+    "placeholders": {
+      "count": { "content": "$1", "example": "37" }
+    }
+  },
+  "popupEventsOne": {
+    "message": "1 個事件"
+  },
+  "popupStop": {
+    "message": "停止並打包"
+  },
+  "popupDiscardRec": {
+    "message": "放棄這次錄製"
+  },
+  "popupDiscardRecConfirm": {
+    "message": "放棄這次錄製？已錄的事件會清除。"
+  },
+  "popupDiscardRecYes": {
+    "message": "確定放棄"
+  },
+  "popupDiscardRecNo": {
+    "message": "繼續錄"
+  },
+  "popupETitle": {
+    "message": "已停用這個網站的 Dashcam"
+  },
+  "popupEDesc": {
+    "message": "你在設定頁停用了這個網站的 Dashcam。"
+  },
+  "popupReenable": {
+    "message": "重新啟用 Dashcam"
+  },
+  "popupReenableError": {
+    "message": "設定存不進去，請再試一次。"
+  },
+  "popupFTitle": {
+    "message": "這個頁面無法記錄"
+  },
+  "popupFDesc": {
+    "message": "Chrome 不允許擴充功能讀取 $scheme$、Chrome 線上應用程式商店與內建 PDF 檢視器等頁面。",
+    "placeholders": {
+      "scheme": { "content": "$1", "example": "chrome://" }
+    }
+  },
+  "popupFFileDesc": {
+    "message": "Chrome 預設不允許擴充功能讀取本機檔案（$scheme$）。",
+    "placeholders": {
+      "scheme": { "content": "$1", "example": "file://" }
+    }
+  },
+  "popupFFileHelp": {
+    "message": "要記錄本機檔案，請到 $link$ 開啟「$option$」。",
+    "placeholders": {
+      "link": { "content": "$1", "example": "chrome://extensions" },
+      "option": { "content": "$2", "example": "Allow access to file URLs" }
+    }
+  },
+  "popupFFileOption": {
+    "message": "允許存取檔案網址",
+    "description": "Must match the toggle label on Chrome's extension details page"
+  },
+  "popupGTitle": {
+    "message": "錄製已自動結束"
+  },
+  "popupGDesc": {
+    "message": "頁面跳轉或重新載入了，已打包跳轉前的 $duration$。",
+    "placeholders": {
+      "duration": { "content": "$1", "example": "1m 05s" }
+    }
+  },
+  "popupDurationSec": {
+    "message": "$sec$ 秒",
+    "placeholders": {
+      "sec": { "content": "$1", "example": "42" }
+    }
+  },
+  "popupDurationMinSec": {
+    "message": "$min$ 分 $sec$ 秒",
+    "placeholders": {
+      "min": { "content": "$1", "example": "1" },
+      "sec": { "content": "$2", "example": "05" }
+    }
+  },
+  "popupOpenPack": {
+    "message": "開啟打包結果"
+  },
+  "popupDiscardPack": {
+    "message": "丟掉這次打包"
+  },
+  "popupCaptureBuffered": {
+    "message": "擷取目前已保留的內容"
+  },
+  "popupReopenPack": {
+    "message": "重新開啟上一次的打包結果"
+  },
+  "badgePendingTitle": {
+    "message": "頁面跳轉，錄製已自動結束。點一下開啟打包結果。"
+  }
+}

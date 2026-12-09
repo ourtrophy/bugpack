@@ -1,0 +1,54 @@
+{
+  "previewHtmlLang": {
+    "message": "zh-TW",
+    "description": "html lang attribute of the preview page; do not translate"
+  },
+  "previewDocTitle": {
+    "message": "BugPack 打包結果 · $host$",
+    "placeholders": {
+      "host": { "content": "$1", "example": "app.example.com" }
+    }
+  },
+  "previewDocTitleNoHost": {
+    "message": "BugPack 打包結果"
+  },
+  "previewDocTitleExpired": {
+    "message": "BugPack · 打包已過期"
+  },
+  "previewDocTitleDiscarded": {
+    "message": "BugPack · 已丟掉這次打包"
+  },
+  "previewCloseTab": {
+    "message": "關閉分頁"
+  },
+  "previewNavBanner": {
+    "message": "頁面跳轉或重新載入，錄製已自動結束。跳轉前錄到的內容都在下面。"
+  },
+  "previewDiscard": {
+    "message": "丟掉這次打包"
+  },
+  "previewDiscardConfirmText": {
+    "message": "丟掉這次打包？無法復原。"
+  },
+  "previewDiscardConfirm": {
+    "message": "確定丟掉"
+  },
+  "previewDiscardCancel": {
+    "message": "取消"
+  },
+  "previewDiscardFailed": {
+    "message": "無法丟掉這次打包，請再試一次或關閉分頁。"
+  },
+  "previewEmptyTitle": {
+    "message": "這份打包已過期或已被丟掉"
+  },
+  "previewDiscardedTitle": {
+    "message": "已丟掉這次打包"
+  },
+  "previewEmptyBody": {
+    "message": "打包會在 30 分鐘後或關閉 Chrome 時自動清除。"
+  },
+  "previewEmptyNext": {
+    "message": "要重來的話，回到原頁面再重現一次 Bug。"
+  }
+}

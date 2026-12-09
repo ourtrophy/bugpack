@@ -1,0 +1,54 @@
+{
+  "previewHtmlLang": {
+    "message": "en",
+    "description": "html lang attribute of the preview page; do not translate"
+  },
+  "previewDocTitle": {
+    "message": "BugPack Preview · $host$",
+    "placeholders": {
+      "host": { "content": "$1", "example": "app.example.com" }
+    }
+  },
+  "previewDocTitleNoHost": {
+    "message": "BugPack Preview"
+  },
+  "previewDocTitleExpired": {
+    "message": "BugPack · Pack expired"
+  },
+  "previewDocTitleDiscarded": {
+    "message": "BugPack · Pack discarded"
+  },
+  "previewCloseTab": {
+    "message": "Close tab"
+  },
+  "previewNavBanner": {
+    "message": "Recording stopped because the page navigated or reloaded. Everything recorded before that is packed below."
+  },
+  "previewDiscard": {
+    "message": "Discard pack"
+  },
+  "previewDiscardConfirmText": {
+    "message": "Discard this pack? This can't be undone."
+  },
+  "previewDiscardConfirm": {
+    "message": "Discard"
+  },
+  "previewDiscardCancel": {
+    "message": "Cancel"
+  },
+  "previewDiscardFailed": {
+    "message": "Could not discard this pack. Try again or close this tab."
+  },
+  "previewEmptyTitle": {
+    "message": "This pack has expired or was discarded"
+  },
+  "previewDiscardedTitle": {
+    "message": "Pack discarded"
+  },
+  "previewEmptyBody": {
+    "message": "Packs are cleared after 30 minutes or when Chrome closes."
+  },
+  "previewEmptyNext": {
+    "message": "To try again, go back to the page and reproduce the bug."
+  }
+}
