@@ -61,6 +61,8 @@ for (const lang of ['en', 'zh-TW'] as const) {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`chrome-extension://${id}/src/options/index.html`);
       await waitLoaded(page);
+      // T072：確認真的以該語系載入（Linux 靠 env 決定語系，避免拿到英文還照拍）
+      await expect(page.locator('html')).toHaveAttribute('lang', lang === 'en' ? 'en' : 'zh-TW');
       await expectNoHorizontalScroll(page);
       await shot(page, `options-full-${lang === 'en' ? 'en' : 'zh_TW'}.png`);
       if (lang !== 'en') return;
@@ -125,6 +127,8 @@ test('設定頁截圖（T043：快捷鍵未設定 zh_TW、黑名單略過提示�
       await page.goto(`chrome-extension://${id}/src/options/index.html`);
       await waitLoaded(page);
       if (lang === 'zh-TW') {
+        // T072：確認真的以繁中載入
+        await expect(page.locator('html')).toHaveAttribute('lang', 'zh-TW');
         await expect(page.getByTestId('options-shortcut-unset')).toHaveCount(1);
         await expect(page.getByTestId('options-shortcut-unset-reason')).toBeVisible();
         await page.locator('#shortcuts').screenshot({
@@ -350,6 +354,8 @@ for (const lang of ['en', 'zh-TW'] as const) {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`chrome-extension://${id}/src/options/index.html`);
       await waitLoaded(page);
+      // T072：確認真的以該語系載入
+      await expect(page.locator('html')).toHaveAttribute('lang', lang === 'en' ? 'en' : 'zh-TW');
 
       const about = page.locator('#about');
       await expect(about.getByTestId('options-about-links').locator('a')).toHaveCount(3);

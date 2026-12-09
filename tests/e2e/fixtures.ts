@@ -39,13 +39,29 @@ export function removeUserDataDir(dir: string): void {
 }
 
 /**
+ * 把 Chromium 語言代碼換成 POSIX 語系名：'zh-TW' → zh_TW、'en' → en_US；
+ * 其他值套「- 換成 _」的通則（例如 'pt-BR' → pt_BR），只有地區的單一語言碼不另補地區
+ */
+export function toPosixLocale(lang: string): string {
+  if (lang === 'en') return 'en_US';
+  return lang.replace(/-/g, '_');
+}
+
+/**
  * 以擴充功能啟動瀏覽器。介面語言預設固定 en（既有 E2E 都以英文字串斷言）；
- * i18n.spec.ts 另以 'zh-TW' 啟動做繁中冒煙測試
+ * i18n.spec.ts 等另以 'zh-TW' 啟動做繁中測試。
+ *
+ * 介面語系的來源依平台不同：
+ * - Windows／macOS：Chromium 吃 `--lang`，env 沿用 Playwright 預設（process.env），行為與 T072 前完全相同。
+ * - Linux：Chromium 不看 `--lang`，改讀 LANGUAGE／LC_ALL／LANG 環境變數（`@@ui_locale` 的來源），
+ *   所以額外傳 env。Playwright 的 `env` 一傳就整組取代 process.env，必須先展開 process.env 再覆寫。
+ *   lang = 'en' 也照設，確保系統語系為中文的 Linux 上預設 en 的 E2E 仍拿到英文。
  */
 export function launchWithExtension(
   userDataDir: string,
   lang: string = 'en',
 ): Promise<BrowserContext> {
+  const posix = toPosixLocale(lang);
   return chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
     headless: true,
@@ -55,6 +71,17 @@ export function launchWithExtension(
       '--host-resolver-rules=MAP *.test 127.0.0.1',
       `--lang=${lang}`,
     ],
+    // 只有 Linux 才傳 env；其他平台維持 undefined（= Playwright 預設 process.env）
+    ...(process.platform === 'linux'
+      ? {
+          env: {
+            ...process.env,
+            LANGUAGE: posix,
+            LANG: `${posix}.UTF-8`,
+            LC_ALL: `${posix}.UTF-8`,
+          },
+        }
+      : {}),
   });
 }
 
