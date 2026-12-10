@@ -19,6 +19,7 @@ const FILLED_PLACEHOLDERS = [
   'TODO_STORE_URL',
 ];
 const KOFI_URL = 'https://ko-fi.com/ourtrophy';
+const STORE_URL = 'https://chromewebstore.google.com/detail/gaifbecnagjokmbcpnikaepphoiegbha';
 const REPORT_EMAIL = 'support@ourtrophy.net';
 
 const NO_PR_SENTENCE =
@@ -59,11 +60,14 @@ describe('開源文件', () => {
     expect(text).toContain('https://github.com/ourtrophy/bugpack/blob/main/PRIVACY.md');
   });
 
-  it('T071：README 含 Ko-fi 網址與「即將上架」文字，不含 PayPal', () => {
+  it('T071／T073：README 含 Ko-fi 網址與商店網址（英中兩處），不含「即將上架」與 PayPal', () => {
     const text = read('README.md');
     expect(text).toContain(KOFI_URL);
-    expect(text).toContain('Coming soon');
-    expect(text).toContain('即將上架');
+    // 英文段落用 Markdown 連結、中文段落直接列網址，兩處都要有
+    expect(text).toContain(`[Install BugPack](${STORE_URL})`);
+    expect(text).toContain(`Chrome 線上應用程式商店：${STORE_URL}`);
+    expect(text).not.toContain('Coming soon');
+    expect(text).not.toContain('即將上架');
     expect(text).not.toMatch(/paypal/i);
   });
 });

@@ -10,3 +10,6 @@ playwright-report/
 *.log
 .claude/worktrees
 release/
+
+# 老闆手動打包上傳用的暫存壓縮檔，不進版控
+docs/store/**/*.zip

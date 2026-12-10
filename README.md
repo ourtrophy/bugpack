@@ -11,7 +11,7 @@ BugPack is a free, open-source Chrome extension that turns the last moments of a
 
 ## Install
 
-- **Chrome Web Store**: Coming soon.
+- **Chrome Web Store**: [Install BugPack](https://chromewebstore.google.com/detail/gaifbecnagjokmbcpnikaepphoiegbha)
 - **Load from source (developers)**:
   1. Install Node.js 24 or later.
   2. Run `npm ci` and then `npm run build`. The extension is built into `dist/`.
@@ -69,7 +69,7 @@ BugPack is free. If it saves you time, you can support it here:
 BugPack 是免費開源的 Chrome 擴充功能，把網頁 Bug 發生前的點擊、Console 錯誤、失敗的 API 與前後的 API 往來整理成已遮蔽機密的 Markdown 時間軸，方便貼給 Claude Code、Cursor 或 Windsurf。
 
 - **功能**：Dashcam 保留最近 60 秒（預設快捷鍵 `Ctrl+Shift+Y`）、手動錄製（點工具列圖示開啟 Popup，或按預設快捷鍵 `Ctrl+Shift+E`）、在本機自動遮蔽常見機密（Email 與卡號預設遮蔽，可在設定關閉）、產生給 AI 的 Markdown（複製、下載 `.md` 或開新分頁）。
-- **安裝**：即將上架 Chrome 線上應用程式商店；開發者可執行 `npm ci`、`npm run build` 後，在 `chrome://extensions` 開啟開發人員模式，以「載入未封裝項目」選擇 `dist/`。
+- **安裝**：Chrome 線上應用程式商店：https://chromewebstore.google.com/detail/gaifbecnagjokmbcpnikaepphoiegbha ；開發者可執行 `npm ci`、`npm run build` 後，在 `chrome://extensions` 開啟開發人員模式，以「載入未封裝項目」選擇 `dist/`。
 - **隱私**：所有處理都在瀏覽器本機完成，不連任何外部網域。只在已啟用 Dashcam 的網域或你開始錄製的分頁執行，讀取點擊、非敏感輸入值（最多 50 字元）、頁面導航、Console 錯誤與警告、未捕捉錯誤、頁面網址／視窗大小／User Agent；並在網頁記憶體中攔截所有 fetch／XHR 的方法、網址、狀態與 request headers；request body 只要是字串或 `URLSearchParams` 就讀入（最多 5,120 字元，不看 Content-Type）；response body 只在 Content-Type 為 JSON、`text/*`（不含 SSE 串流）或 form-urlencoded 且宣告大小不超過 1 MB 時讀取（XHR 的 `responseType` 為 `json` 時不看 Content-Type，直接轉成文字），失敗與成功請求的 request／response body 都最多保留 5,120 字元；成功的靜態檔案與常見追蹤服務請求在擷取時就丟掉，最近 60 秒內最多保留 60 筆成功請求（手動錄製同樣最多 60 筆，不設 60 秒視窗）；打包時保留所有記錄到的 API 請求（含成功請求的 body，依「API 內容長度上限」截短），為了控制長度，成功請求（不含疑似業務錯誤）的 body 合計超過 30,000 字元時，較舊的那些不輸出 body（請求仍列出）；HTTP 2xx 但 body 看起來像錯誤的回應會標成「suspected business error」（只在本機判斷）；遮蔽套用在所有保留的請求上。敏感 header 與敏感輸入在擷取時先遮蔽，完整遮蔽在打包時執行。Dashcam 緩衝只在網頁記憶體，關閉或重新整理即清除；設定存在 `chrome.storage.local`（不同步雲端）；錄製中資料與待取回打包是尚未完整遮蔽的原始事件，存在 `chrome.storage.session`，只有擴充功能的受信任頁面能讀取，關閉 Chrome 即清除。詳見 [PRIVACY.md](PRIVACY.md)。
 - **已知限制**：見上方 Known limitations（遮蔽是盡力而為，送出前請自行檢查）。
 - **不接受 PR、Issue 與功能請求，歡迎依 MIT 授權自由 fork。**
