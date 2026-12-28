@@ -165,7 +165,7 @@
     "message": "自動遮蔽"
   },
   "optionsRedactAlways": {
-    "message": "金鑰、Token、密碼、標頭一律遮蔽（無法關閉）。"
+    "message": "金鑰、Token、密碼、標頭一律遮蔽（無法關閉）。只適用文字，不含截圖。"
   },
   "optionsRedactPii": {
     "message": "遮蔽 Email 和信用卡號"
@@ -199,6 +199,12 @@
   },
   "optionsOutputTitle": {
     "message": "輸出"
+  },
+  "optionsAttachScreenshot": {
+    "message": "打包時附上畫面截圖"
+  },
+  "optionsAttachScreenshotHint": {
+    "message": "拍下網頁目前可見的部分。圖片只留在這台電腦，不會自動遮蔽；你貼到別處才會離開。"
   },
   "optionsDefaultPreset": {
     "message": "預設 Prompt 範本"

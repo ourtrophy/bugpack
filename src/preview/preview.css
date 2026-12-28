@@ -1,5 +1,5 @@
 /* 預覽分頁樣式（T011）：用 pages 的 Tailwind 設定（正常 preflight），不可匯入 content 的 styles.css
-   抽屜元件用到的自訂 class（bp-font-sans、bp-font-mono、bp-drawer-in）在這裡自行定義等價樣式 */
+   抽屜元件用到的自訂 class（bp-font-sans、bp-font-mono、bp-drawer-in、bp-viewer-in）在這裡自行定義等價樣式 */
 @config "../../tailwind.pages.config.ts";
 @tailwind base;
 @tailwind components;
@@ -27,8 +27,28 @@
   animation: none;
 }
 
+/* 截圖檢視層只淡入（照抄 styles.css） */
+@keyframes bp-viewer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bp-viewer-in {
+  animation: bp-viewer-in 120ms ease-out;
+}
+
 /* 減少動態：transition-duration 用 0s，全文模式 <mark> 切換立即落定（對齊 styles.css） */
 @media (prefers-reduced-motion: reduce) {
+  /* 檢視層直接出現 */
+  .bp-viewer-in {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
   *,
   ::before,
   ::after {

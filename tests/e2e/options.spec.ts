@@ -146,6 +146,99 @@ async function storedSettings(sw: Worker): Promise<StoredSettings | undefined> {
   );
 }
 
+// ---------- T081：打包時附上畫面截圖 ----------
+
+test('T081：鍵盤關閉截圖開關 → 重新整理仍為關；無障礙名稱與說明正確', async ({ context, sw }) => {
+  const options = await context.newPage();
+  await options.goto(optionsUrl(sw));
+  const texts = await options.evaluate(() => ({
+    name: chrome.i18n.getMessage('optionsAttachScreenshot'),
+    hint: chrome.i18n.getMessage('optionsAttachScreenshotHint'),
+  }));
+  expect(texts.name).not.toBe('');
+  expect(texts.hint).not.toBe('');
+  const toggle = options.getByRole('switch', { name: texts.name, exact: true });
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(texts.hint);
+
+  const attachScreenshot = () =>
+    sw.evaluate(
+      async () =>
+        ((await chrome.storage.local.get('settings')).settings as { attachScreenshot?: boolean })
+          ?.attachScreenshot,
+    );
+  await toggle.focus();
+  await options.keyboard.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await options.keyboard.press('Enter');
+  await expect(toggle).toBeChecked();
+  await options.keyboard.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await expect.poll(attachScreenshot).toBe(false);
+
+  await options.reload();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+});
+
+test('T081：400px 載入前沒有截圖開關，載入後出現且文字不重新折行', async ({ context, sw }) => {
+  const options = await context.newPage();
+  await options.addInitScript(() => {
+    // 讀取設定卡住，直到測試放行
+    const local = chrome.storage.local;
+    const original = local.get.bind(local) as (key: string) => Promise<Record<string, unknown>>;
+    const gate = new Promise<void>((done) => {
+      (window as unknown as { releaseGet: () => void }).releaseGet = done;
+    });
+    local.get = (async (key: string) => {
+      await gate;
+      return original(key);
+    }) as unknown as typeof local.get;
+  });
+  await options.setViewportSize({ width: 400, height: 800 });
+  await options.goto(optionsUrl(sw));
+  const box = () =>
+    options.locator('#options-attach-screenshot-hint').evaluate((el) => {
+      const { width, height } = el.getBoundingClientRect();
+      return { width, height };
+    });
+  await expect(options.getByTestId('options-attach-screenshot-placeholder')).toBeAttached();
+  await expect(options.getByTestId('options-attach-screenshot')).toHaveCount(0);
+  const before = await box();
+  await options.evaluate(() => (window as unknown as { releaseGet: () => void }).releaseGet());
+  await expect(options.getByTestId('options-attach-screenshot')).toBeVisible();
+  expect(await box()).toEqual(before);
+});
+
+test('T081：#output → 焦點在截圖開關且在可視範圍；#redaction → 焦點仍在黑名單', async ({
+  context,
+  sw,
+}) => {
+  for (const [hash, testId] of [
+    ['#output', 'options-attach-screenshot'],
+    ['#redaction', 'options-blacklist'],
+  ] as const) {
+    const options = await context.newPage();
+    // 視窗壓矮：不捲動就看不到目標
+    await options.setViewportSize({ width: 1280, height: 480 });
+    await options.goto(`${optionsUrl(sw)}${hash}`);
+    const target = options.getByTestId(testId);
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport({ ratio: 1 });
+    // 瀏覽器原生的 hash 捲動只會把區塊頂端對齊視窗頂端；要捲到目標置中才算（平滑捲動，所以用 poll）
+    await expect
+      .poll(() =>
+        target.evaluate((el) => {
+          const { top, height } = el.getBoundingClientRect();
+          return Math.abs(top + height / 2 - window.innerHeight / 2);
+        }),
+      )
+      .toBeLessThanOrEqual(2);
+    await options.close();
+  }
+});
+
 /** 擷取後打開全文，回傳全文（重試到含 marker 為止，避免事件還沒進緩衝） */
 async function captureFullText(sw: Worker, page: Page, marker: string): Promise<string> {
   let text = '';

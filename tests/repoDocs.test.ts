@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { buildManifest } from '../manifest.config.ts';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -70,6 +71,58 @@ describe('開源文件', () => {
     expect(text).not.toContain('即將上架');
     expect(text).not.toMatch(/paypal/i);
   });
+});
+
+/** 依繁中標題把雙語文件切成 en、zh_TW 兩段；找不到標題就失敗，避免兩段都拿到整份而空轉 */
+function splitLanguages(file: string, zhHeading: string): { en: string; zh: string } {
+  const parts = read(file).split(`\n${zhHeading}\n`);
+  expect(parts, `${file} 的「${zhHeading}」應該剛好出現一次`).toHaveLength(2);
+  const [en = '', zh = ''] = parts;
+  return { en, zh };
+}
+
+describe('T082：截圖揭露', () => {
+  it.each([
+    ['PRIVACY.md', '## 繁體中文'],
+    ['README.md', '## 繁體中文說明'],
+  ])('%s 的英文與繁中段落都提到截圖、不會自動遮蔽、可關閉', (file, zhHeading) => {
+    const { en, zh } = splitLanguages(file, zhHeading);
+    expect(en).toMatch(/screenshot of the visible area/i);
+    expect(en).toMatch(/screenshots are not automatically redacted/i);
+    expect(en).toMatch(/on by default/i);
+    expect(zh).toMatch(/可見範圍的?截圖/);
+    expect(zh).toMatch(/圖片不會自動遮蔽/);
+    expect(zh).toMatch(/截圖（預設開啟，可在設定關閉）|這項功能預設開啟，可在設定關閉/);
+  });
+
+  it('權限維持 v1.0 的三項，PRIVACY 的英文與繁中段落都逐項說明', () => {
+    const { permissions } = buildManifest('production');
+    expect(permissions).toEqual(['activeTab', 'scripting', 'storage']);
+    const { en, zh } = splitLanguages('PRIVACY.md', '## 繁體中文');
+    for (const permission of permissions) {
+      expect(en).toContain(`- **\`${permission}\`**:`);
+      expect(zh).toContain(`- **\`${permission}\`**：`);
+    }
+  });
+
+  // 商店草稿不在公開匯出的檔案內，公開 repo 跑測試時略過
+  const disclosureFile = 'docs/store/data-disclosure.md';
+  it.skipIf(!existsSync(resolve(root, disclosureFile)))(
+    '商店揭露草稿的權限清單與正式版 manifest 完全一致',
+    () => {
+      const text = read(disclosureFile);
+      const listed = (key: string): string[] => {
+        const line = text.split('\n').find((l) => l.startsWith(`- \`${key}\`: `)) ?? '';
+        return [...line.slice(line.indexOf(':')).matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? '');
+      };
+      const manifest = buildManifest('production');
+      expect(listed('permissions')).toEqual(manifest.permissions);
+      expect(listed('host_permissions')).toEqual(manifest.host_permissions);
+      expect(listed('optional_host_permissions')).toEqual(manifest.optional_host_permissions);
+      // 每個權限都要有理由列
+      for (const permission of manifest.permissions) expect(text).toContain(`| \`${permission}\` | `);
+    },
+  );
 });
 
 describe('close-external-prs workflow', () => {

@@ -4,7 +4,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render, type ComponentChild } from 'preact';
 import { act } from 'preact/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type Mock,
+} from 'vitest';
 import { AboutSection, type AboutLinks } from '../src/options/AboutSection.tsx';
 import { OutputSection } from '../src/options/OutputSection.tsx';
 import {
@@ -893,6 +902,198 @@ describe('T018：從抽屜帶 #redaction 進設定頁', () => {
     fake = installFakeChrome({ customBlacklist: ['keep'] });
     await mount(<RedactionSection />);
     expect(document.activeElement).not.toBe(must('options-blacklist'));
+  });
+});
+
+// ---------- T081 ----------
+
+describe('T081：打包時附上畫面截圖', () => {
+  const toggle = () => must<HTMLButtonElement>('options-attach-screenshot');
+  const checked = () => toggle().getAttribute('aria-checked');
+
+  /** 讓 storage.get 卡住；回傳放行函式 */
+  function gateGet(): () => void {
+    const local = (globalThis as unknown as { chrome: typeof chrome }).chrome.storage.local;
+    const realGet = local.get as unknown as (key: string) => Promise<unknown>;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    local.get = (async (key: string) => {
+      await gate;
+      return realGet(key);
+    }) as unknown as typeof local.get;
+    return () => release();
+  }
+
+  afterEach(() => {
+    history.replaceState(null, '', location.pathname + location.search);
+  });
+
+  it('預設為開；切換後只更新 attachScreenshot 為 false，再切換回 true', async () => {
+    fake = installFakeChrome();
+    await mount(<OutputSection />);
+    expect(checked()).toBe('true');
+    expect(toggle().disabled).toBe(false);
+    mutateStoreSilently({ redactPii: false, maxBodyChars: 5120 });
+    act(() => toggle().click());
+    await settle();
+    expect(stored()).toEqual({
+      ...DEFAULT_SETTINGS,
+      redactPii: false,
+      maxBodyChars: 5120,
+      attachScreenshot: false,
+    });
+    expect(checked()).toBe('false');
+    expect(must('options-output-saved').dataset.visible).toBe('true');
+    act(() => toggle().click());
+    await settle();
+    expect(stored().attachScreenshot).toBe(true);
+    expect(checked()).toBe('true');
+  });
+
+  it('已存為關：載入前只有隱藏的同尺寸空位、沒有開關；從頭到尾沒出現過「開」', async () => {
+    fake = installFakeChrome({ attachScreenshot: false });
+    const release = gateGet();
+    // 記下每一次寫進 DOM 的 aria-checked，連一閃而過的值也抓得到
+    const seen: string[] = [];
+    const realSetAttribute = Element.prototype.setAttribute;
+    const spy = vi
+      .spyOn(Element.prototype, 'setAttribute')
+      .mockImplementation(function (this: Element, name: string, value: string) {
+        if (name === 'aria-checked') seen.push(String(value));
+        realSetAttribute.call(this, name, value);
+      });
+    try {
+      await mount(<OutputSection />);
+      expect(container.querySelector('[role="switch"]')).toBeNull();
+      const placeholder = must('options-attach-screenshot-placeholder');
+      expect(placeholder.getAttribute('aria-hidden')).toBe('true');
+      expect(placeholder.className.split(' ')).toEqual(
+        expect.arrayContaining(['w-9', 'h-5', 'shrink-0']),
+      );
+      act(() => release());
+      await settle();
+      expect(checked()).toBe('false');
+      expect(q('options-attach-screenshot-placeholder')).toBeNull();
+      expect(seen).toEqual(['false']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('是輸出區第一個控制項；en／zh_TW 的名稱與說明正確關聯', async () => {
+    const expected = {
+      en: [
+        'Attach a screenshot when packing',
+        "Captures the visible part of the page. The image isn't redacted and stays on this computer unless you paste it elsewhere.",
+      ],
+      zh_TW: [
+        '打包時附上畫面截圖',
+        '拍下網頁目前可見的部分。圖片只留在這台電腦，不會自動遮蔽；你貼到別處才會離開。',
+      ],
+    } as const;
+    for (const locale of ['en', 'zh_TW'] as const) {
+      setShimLocale(locale);
+      fake = installFakeChrome();
+      await mount(<OutputSection />);
+      expect(container.querySelector('button, select, input')).toBe(toggle());
+      expect(toggle().getAttribute('role')).toBe('switch');
+      const textOf = (attr: string) =>
+        document.getElementById(toggle().getAttribute(attr) ?? '')?.textContent;
+      expect(textOf('aria-labelledby')).toBe(expected[locale][0]);
+      expect(textOf('aria-describedby')).toBe(expected[locale][1]);
+      act(() => render(null, container));
+    }
+  });
+
+  it('寫入失敗 → 顯示既有儲存失敗框、開關還原；下一次成功後紅框消失', async () => {
+    fake = installFakeChrome();
+    await mount(<OutputSection />);
+    fake.set.mockRejectedValueOnce(new Error('quota'));
+    act(() => toggle().click());
+    await settle();
+    expect(q('options-output-save-failed')?.textContent).toContain("Couldn't save");
+    expect(checked()).toBe('true');
+    act(() => toggle().click());
+    await settle();
+    expect(stored().attachScreenshot).toBe(false);
+    expect(q('options-output-save-failed')).toBeNull();
+  });
+
+  it('讀取失敗 → 顯示既有讀取失敗框、沒有開關；重試成功後開關出現且是已存的值', async () => {
+    fake = installFakeChrome({ attachScreenshot: false });
+    const local = (globalThis as unknown as { chrome: typeof chrome }).chrome.storage.local;
+    const realGet = local.get;
+    local.get = (async () => {
+      throw new Error('storage read failed');
+    }) as unknown as typeof local.get;
+    await mount(<OutputSection />);
+    expect(q('options-output-load-failed')).not.toBeNull();
+    expect(container.querySelector('[role="switch"]')).toBeNull();
+    expect(q('options-attach-screenshot-placeholder')).not.toBeNull();
+    local.get = realGet;
+    act(() => must<HTMLButtonElement>('options-output-load-failed-retry').click());
+    await settle();
+    expect(q('options-output-load-failed')).toBeNull();
+    expect(toggle().disabled).toBe(false);
+    expect(checked()).toBe('false');
+  });
+
+  it('#output：等設定載入後焦點落在開關並捲到該處，而且只做一次', async () => {
+    history.replaceState(null, '', '#output');
+    fake = installFakeChrome();
+    const release = gateGet();
+    // 載入前開關不在 DOM，只能攔在原型上
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    onTestFinished(() => scroll.mockRestore());
+    await mount(<OutputSection />);
+    expect(q('options-attach-screenshot')).toBeNull();
+    expect(scroll).not.toHaveBeenCalled();
+    act(() => release());
+    await settle();
+    expect(document.activeElement).toBe(toggle());
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(toggle());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }));
+
+    // 使用者移到別的控制項後設定再變更：不可把焦點搶回來
+    must('options-default-preset').focus();
+    await act(async () => {
+      await fake.set({ settings: { ...DEFAULT_SETTINGS, attachScreenshot: false } });
+    });
+    await settle();
+    expect(checked()).toBe('false');
+    expect(document.activeElement).toBe(must('options-default-preset'));
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('沒有 hash 或是 #redaction：輸出區不搶焦點', async () => {
+    for (const hash of ['', '#redaction']) {
+      history.replaceState(null, '', location.pathname + location.search + hash);
+      fake = installFakeChrome();
+      await mount(
+        <>
+          <RedactionSection />
+          <OutputSection />
+        </>,
+      );
+      expect(document.activeElement).not.toBe(toggle());
+      if (hash) expect(document.activeElement).toBe(must('options-blacklist'));
+      act(() => render(null, container));
+    }
+  });
+
+  it('「一律遮蔽」說明在 en／zh_TW 都寫明只適用文字、不含截圖', async () => {
+    const expected = {
+      en: "Keys, tokens, passwords and headers are always redacted (can't be turned off). Applies to text only, not screenshots.",
+      zh_TW: '金鑰、Token、密碼、標頭一律遮蔽（無法關閉）。只適用文字，不含截圖。',
+    } as const;
+    for (const locale of ['en', 'zh_TW'] as const) {
+      setShimLocale(locale);
+      fake = installFakeChrome();
+      await mount(<RedactionSection />);
+      expect(must('options-redact-always').textContent).toBe(expected[locale]);
+      act(() => render(null, container));
+    }
   });
 });
 

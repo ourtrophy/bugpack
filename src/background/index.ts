@@ -1,6 +1,6 @@
 // Service worker 入口（無全域狀態）：動態註冊對帳、安裝時補注入、擷取指令、徽章
 // 所有監聽都在頂層同步註冊，SW 被事件喚醒時才收得到
-import { getRec, onSettingsChanged } from '../services/storage.ts';
+import { getRec, onSettingsChanged, purgeOrphanShots } from '../services/storage.ts';
 import type { PopupCommandName, RuntimeMessage } from '../types/messages.ts';
 import { getBadge, setManualRecording, setPending, setRecording } from './badge.ts';
 import {
@@ -17,6 +17,7 @@ import {
   handlePendingMessage,
   handleTabUpdated,
   hasUnretrievedNavigation,
+  purgeExpired,
 } from './pendingPack.ts';
 import {
   handleManualMessage,
@@ -24,6 +25,7 @@ import {
   isManualRecording,
   toggleManual,
 } from './manualRecording.ts';
+import { handleShotMessage } from './screenshot.ts';
 import { reconcile, reinjectOpenTabs, whenIdle } from './scriptRegistry.ts';
 
 /** 首次安裝後開啟的歡迎頁（相對於擴充功能根目錄，與建置輸出路徑一致） */
@@ -92,14 +94,23 @@ chrome.runtime.onMessage.addListener(handleManualMessage);
 // 待取回打包（T011）：recSync final → 250ms 後分頁仍在就轉 navigation pending；預覽分頁的 discardPack（T029）
 chrome.runtime.onMessage.addListener(handlePendingMessage);
 
-// 抽屜的外開連結（T018）：複製失敗備援開 preview（fallback pending）、全文底部開設定頁 #redaction
+// 抽屜的外開連結（T018）：複製失敗備援開 preview（fallback pending）、開設定頁指定區塊
 chrome.runtime.onMessage.addListener(handleDrawerLinkMessage);
+
+// 拍照（T084）：直接處理，不可排進分頁佇列（會和 stop() 死結，見 screenshot.ts）
+chrome.runtime.onMessage.addListener(handleShotMessage);
 
 // 關分頁＝放棄錄製
 chrome.tabs.onRemoved.addListener(handleTabRemoved);
 
 // 整頁跳轉的備援訊號（loading 且舊文件已不在）；載入完成後補回徽章「1」由 badge.ts 自己掛的監聽負責
 chrome.tabs.onUpdated.addListener(handleTabUpdated);
+
+// SW 每次啟動都清一次過期打包與孤兒截圖（沒有 alarms 權限，不能定時清）；清不掉就等下次
+void (async () => {
+  await purgeExpired().catch(() => {});
+  await purgeOrphanShots().catch(() => {});
+})();
 
 // E2E 鉤子：瀏覽器級快捷鍵按不到，測試直接呼叫同一個處理函式。只在 build:e2e 編入，正式版會被移除
 if (import.meta.env.MODE === 'e2e') {

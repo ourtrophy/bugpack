@@ -83,6 +83,12 @@ export interface RedactionSummary {
 
 export type PromptPreset = 'generic' | 'react-next' | 'backend';
 
+/** 截圖種類：擷取當下的畫面，或換頁之後才拍的畫面 */
+export type ScreenshotKind = 'capture' | 'afterNavigation';
+
+/** 截圖狀態：有圖、沒拍到、換到別的網站所以不拍、使用者移除（architecture 第 21.5 節） */
+export type ShotStatus = 'ok' | 'failed' | 'otherSite' | 'removed';
+
 export interface BugPackPayload {
   url: string;
   viewport: string;
@@ -118,6 +124,8 @@ export interface UserSettings {
   redactPii: boolean;
   customBlacklist: string[];
   defaultPromptPreset: PromptPreset;
+  /** 打包時附上目前畫面的截圖 */
+  attachScreenshot: boolean;
   schemaVersion: number;
 }
 
@@ -175,6 +183,17 @@ export const LIMITS = {
   bodyReadTimeoutMs: 3_000,
   /** Content-Length 超過就不讀 body */
   maxContentLength: 1024 * 1024,
+  // 以下為截圖上限（architecture 第 21 節）
+  /** 從藏自己的 UI 到拿到圖的時間上限（毫秒），逾時當作沒拍到 */
+  shotTimeoutMs: 700,
+  /** 這段時間內的成功截圖直接沿用（毫秒；Chrome 限制每秒最多拍 2 次） */
+  shotReuseMs: 500,
+  /** 截圖 dataURL 的長度上限（字元，約 2MB） */
+  shotMaxChars: 2_800_000,
+  /** 截圖重編或轉 PNG 時的長邊上限（像素） */
+  shotMaxEdge: 2560,
+  /** storage.session 最多同時保留幾張截圖 */
+  shotMaxStored: 2,
 } as const;
 
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -189,5 +208,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   redactPii: true,
   customBlacklist: [],
   defaultPromptPreset: 'generic',
+  attachScreenshot: true,
   schemaVersion: SETTINGS_SCHEMA_VERSION,
 };

@@ -280,5 +280,113 @@
   },
   "drawerKindInput": {
     "message": "Sensitive input"
+  },
+  "drawerShotTitle": {
+    "message": "Screenshot"
+  },
+  "drawerShotTitleAfterNavigation": {
+    "message": "Screenshot (after navigation)"
+  },
+  "drawerShotPrivacy": {
+    "message": "Images aren't auto-redacted. Check before sending."
+  },
+  "drawerShotEnlarge": {
+    "message": "View screenshot larger"
+  },
+  "drawerShotClose": {
+    "message": "Close screenshot"
+  },
+  "drawerShotRemove": {
+    "message": "Remove"
+  },
+  "drawerShotUndo": {
+    "message": "Undo"
+  },
+  "drawerShotRemoved": {
+    "message": "Screenshot not included"
+  },
+  "drawerShotFailed": {
+    "message": "No screenshot this time. The text isn't affected."
+  },
+  "drawerShotOtherSite": {
+    "message": "No screenshot: the tab had moved to another site."
+  },
+  "drawerNoSensitiveInText": {
+    "message": "No sensitive data detected in text"
+  },
+  "drawerRedactedOneInText": {
+    "message": "Auto-redacted in text: 1 redaction"
+  },
+  "drawerRedactedCountInText": {
+    "message": "Auto-redacted in text: $count$ redactions",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerTokensValueWithImage": {
+    "message": "~$count$ tokens + image",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerShotTip": {
+    "message": "BugPack attaches a screenshot automatically."
+  },
+  "drawerShotTipLink": {
+    "message": "Turn off in Settings"
+  },
+  "drawerShotZoomFit": {
+    "message": "Fit to window"
+  },
+  "drawerShotZoomHintFull": {
+    "message": "Click image for 100%"
+  },
+  "drawerShotZoomHintFit": {
+    "message": "Click image to fit"
+  },
+  "drawerShotZoomToFull": {
+    "message": "Switch to 100% actual size"
+  },
+  "drawerShotZoomToFit": {
+    "message": "Zoom to fit window"
+  },
+  "drawerTextCopied": {
+    "message": "Text copied"
+  },
+  "drawerCopyShot": {
+    "message": "Copy screenshot next"
+  },
+  "drawerCopyShotInTab": {
+    "message": "Open in new tab to copy screenshot"
+  },
+  "drawerShotCopied": {
+    "message": "Screenshot copied"
+  },
+  "drawerCopyHelperTextFirst": {
+    "message": "Copy text first, then copy the screenshot"
+  },
+  "drawerCopyHelperShotNext": {
+    "message": "Paste the text into your AI tool, then come back to copy the screenshot"
+  },
+  "drawerCopyHelperPasteShot": {
+    "message": "Now paste the screenshot into your AI tool"
+  },
+  "drawerShotMayRemain": {
+    "message": "The screenshot may still be on your clipboard. Copy something else to replace it."
+  },
+  "drawerCopyTextAgain": {
+    "message": "Copy text again"
+  },
+  "drawerShotCopyFailed": {
+    "message": "The screenshot wasn't copied."
+  },
+  "drawerShotOpenTabFailed": {
+    "message": "Couldn't open a new tab. Try again."
   }
 }

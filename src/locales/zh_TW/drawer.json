@@ -280,5 +280,113 @@
   },
   "drawerKindInput": {
     "message": "敏感輸入"
+  },
+  "drawerShotTitle": {
+    "message": "畫面截圖"
+  },
+  "drawerShotTitleAfterNavigation": {
+    "message": "畫面截圖（換頁後）"
+  },
+  "drawerShotPrivacy": {
+    "message": "圖片不會自動遮蔽，送出前請先看一眼。"
+  },
+  "drawerShotEnlarge": {
+    "message": "放大檢視截圖"
+  },
+  "drawerShotClose": {
+    "message": "關閉截圖"
+  },
+  "drawerShotRemove": {
+    "message": "移除"
+  },
+  "drawerShotUndo": {
+    "message": "復原"
+  },
+  "drawerShotRemoved": {
+    "message": "不附截圖"
+  },
+  "drawerShotFailed": {
+    "message": "這次沒有截圖，文字內容不受影響。"
+  },
+  "drawerShotOtherSite": {
+    "message": "換頁後已在其他網站，所以沒有附上截圖。"
+  },
+  "drawerNoSensitiveInText": {
+    "message": "文字未偵測到敏感資料"
+  },
+  "drawerRedactedOneInText": {
+    "message": "文字已自動遮蔽 1 處"
+  },
+  "drawerRedactedCountInText": {
+    "message": "文字已自動遮蔽 $count$ 處",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerTokensValueWithImage": {
+    "message": "約 $count$ 個 token ＋圖片",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "drawerShotTip": {
+    "message": "BugPack 會自動附上截圖。"
+  },
+  "drawerShotTipLink": {
+    "message": "在設定關閉"
+  },
+  "drawerShotZoomFit": {
+    "message": "符合視窗"
+  },
+  "drawerShotZoomHintFull": {
+    "message": "點圖看 100%"
+  },
+  "drawerShotZoomHintFit": {
+    "message": "點圖符合視窗"
+  },
+  "drawerShotZoomToFull": {
+    "message": "切換為 100% 原始大小"
+  },
+  "drawerShotZoomToFit": {
+    "message": "縮放為符合視窗"
+  },
+  "drawerTextCopied": {
+    "message": "已複製文字"
+  },
+  "drawerCopyShot": {
+    "message": "再複製截圖"
+  },
+  "drawerCopyShotInTab": {
+    "message": "在新分頁開啟來複製截圖"
+  },
+  "drawerShotCopied": {
+    "message": "已複製截圖"
+  },
+  "drawerCopyHelperTextFirst": {
+    "message": "複製文字後，可再複製截圖"
+  },
+  "drawerCopyHelperShotNext": {
+    "message": "先到 AI 工具貼上文字，再回來複製截圖"
+  },
+  "drawerCopyHelperPasteShot": {
+    "message": "現在到 AI 工具貼上截圖"
+  },
+  "drawerShotMayRemain": {
+    "message": "剛才的截圖可能還在剪貼簿，複製其他內容就會蓋掉。"
+  },
+  "drawerCopyTextAgain": {
+    "message": "重新複製文字"
+  },
+  "drawerShotCopyFailed": {
+    "message": "圖片沒有複製成功。"
+  },
+  "drawerShotOpenTabFailed": {
+    "message": "無法開啟新分頁，請再試一次。"
   }
 }

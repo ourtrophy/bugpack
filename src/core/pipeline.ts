@@ -4,7 +4,7 @@
 // 兩段式：preparePayload 做到截斷並算好摘要（重的部分，擷取時一次）；
 //         renderPayload 只套備註與 Prompt、產出 Markdown 與 token（改備註／Prompt 時重跑）
 import { applyOkBodyBudget, selectAndMerge, truncateBodies } from './compressor.ts';
-import { formatMarkdown } from './markdownFormatter.ts';
+import { formatMarkdown, type ScreenshotKind } from './markdownFormatter.ts';
 import { countRedactionTags, createRedactor } from './redactor.ts';
 import { estimateTokens } from './tokenEstimate.ts';
 import { LIMITS } from '../types/index.ts';
@@ -54,6 +54,8 @@ export type PreparedPayload = Omit<BugPackPayload, 'userNote' | 'promptPreset' |
 export interface RenderOptions {
   userNote?: string;
   promptPreset: PromptPreset;
+  /** 有可用的截圖時才帶，Markdown 會多一行說明 */
+  screenshot?: ScreenshotKind;
 }
 
 /**
@@ -128,7 +130,7 @@ export function renderPayload(
     promptPreset: opts.promptPreset,
     estimatedTokens: 0,
   };
-  const markdown = formatMarkdown(withMeta);
+  const markdown = formatMarkdown(withMeta, { screenshot: opts.screenshot });
   return { payload: { ...withMeta, estimatedTokens: estimateTokens(markdown) }, markdown };
 }
 

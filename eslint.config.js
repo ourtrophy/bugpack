@@ -72,6 +72,7 @@ export default tseslint.config(
       'node_modules/**',
       'dist/**',
       'dist-e2e/**',
+      'release/**',
       'test-results/**',
       'playwright-report/**',
       '.agent-office/**',

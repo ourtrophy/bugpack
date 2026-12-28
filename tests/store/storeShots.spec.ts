@@ -5,6 +5,7 @@
 // - 標題列不注入示範頁或設定頁 DOM
 // 輸出：docs/store/screenshots/{en,zh_TW}/NN-<name>.png、docs/store/screenshots/promo-440x280.png
 // 每個語系開跑前先清空該語系資料夾
+// - T083（R032）：改用 <all_urls> 副本啟動，抽屜才有真的縮圖；先拍 03（還沒複製），再複製文字後拍 02
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -12,6 +13,7 @@ import {
   expect,
   test,
   type Browser,
+  type BrowserContext,
   type Page,
   type Worker,
 } from '@playwright/test';
@@ -20,6 +22,7 @@ import {
   createUserDataDir,
   getServiceWorker,
   launchWithExtension,
+  makeAllUrlsExtension,
   removeUserDataDir,
   tabIdOf,
   waitForInstall,
@@ -29,6 +32,10 @@ import { DEMO_EMAIL, DEMO_NAME, DEMO_PROMO, startDemoServer, type DemoServer } f
 const repoRoot = resolve(import.meta.dirname, '../..');
 const outRoot = resolve(repoRoot, 'docs/store/screenshots');
 const iconSvg = readFileSync(resolve(repoRoot, 'assets/icon/icon.svg'));
+/** 05 右上角的版本徽章要和產品版本一致（忘記重編 dist-e2e 就會不同） */
+const { version } = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')) as {
+  version: string;
+};
 const iconDataUrl = `data:image/svg+xml;base64,${iconSvg.toString('base64')}`;
 
 /** 實拍尺寸（標題列下方）與輸出尺寸 */
@@ -37,23 +44,23 @@ const OUT = { width: 1280, height: 800 };
 
 type Lang = 'en' | 'zh_TW';
 
-/** 標題列短句（R028 第 1 節表格；不含第三方品牌與 AI 工具名） */
+/** 標題列短句（R028 第 1 節表格，02／04 依 R032 更新；不含第三方品牌與 AI 工具名） */
 const TITLES: Record<string, Record<Lang, string>> = {
   '01-recording': {
     en: 'Record a bug on any site, then stop & pack',
     zh_TW: '在任何網站手動錄製，重現後一鍵停止並打包',
   },
   '02-drawer-timeline': {
-    en: 'Spot console errors, failed APIs & suspected business errors',
-    zh_TW: '一覽 Console 錯誤、失敗 API 與疑似業務錯誤',
+    en: 'Errors, failed APIs & screenshot — copy text, then image',
+    zh_TW: '錯誤、失敗 API 與畫面截圖，先複製文字再複製截圖',
   },
   '03-markdown-for-ai': {
     en: 'Review the Markdown timeline & redactions before copying',
     zh_TW: '複製給 AI 前，先檢視完整 Markdown 時間軸與遮蔽內容',
   },
   '04-settings-redaction': {
-    en: 'Auto-redact secrets locally & add your own blocklist',
-    zh_TW: '本機自動遮蔽常見機密，並可自訂黑名單',
+    en: 'Auto-redact text secrets locally & add your own blocklist',
+    zh_TW: '本機自動遮蔽文字機密，並可自訂黑名單',
   },
   '05-dashcam-domains': {
     en: 'Keep the last 60s in the background on chosen domains',
@@ -71,12 +78,8 @@ const NOTES: Record<Lang, string> = {
 const BLACKLIST = ['corp.example.test', 'project-nebula'];
 const EXTRA_DOMAINS = ['http://staging.shop.test/*', 'http://preview.app.test/*'];
 
-/**
- * 04：遮蔽卡捲到距畫面上緣幾 px。實測（1280×720、卡片間距 20px）：
- * 上緣 ≤ 20 才能讓快捷鍵卡完全捲出；「已知限制」文字在 top=16 時落在 713～730（被切半），
- * 要完整進畫面須上緣 ≤ 6、要完全出畫面須上緣 ≥ 23（會露出快捷鍵卡），故取 4（文字約 701～718，留 2px）。
- */
-const REDACTION_TOP = 4;
+/** 04：遮蔽卡距畫面上緣的範圍；實際值讓「遮蔽＋輸出」兩張卡在畫面內上下置中（R032 第 3 節 D） */
+const REDACTION_TOP = { min: 4, max: 18 };
 
 const FONT_EN =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
@@ -244,6 +247,92 @@ async function blurAll(page: Page): Promise<void> {
   });
 }
 
+/**
+ * 02 的版面檢查（R032 第 3 節 B）。720px 高放不下整個摘要，中間區必有捲軸，
+ * 所以不查捲軸，改查重點元件完整露出、縮圖就緒、縮圖列不重疊、兩步按鈕完整。
+ */
+async function expectDrawerLayout(page: Page, lang: Lang): Promise<void> {
+  const shot = page.getByTestId('bp-shot');
+  await expect(shot).toHaveAttribute('data-status', 'ok');
+  await expect(page.getByTestId('bp-summary')).toContainText(lang === 'en' ? '+ image' : '＋圖片');
+  const canvas = page.getByTestId('bp-shot-canvas');
+  await expect(canvas).toHaveAttribute('data-shot-ready', 'true');
+  await expect(canvas).toHaveAttribute('data-shot-width', String(REAL.width));
+  await expect(canvas).toHaveAttribute('data-shot-height', String(REAL.height));
+  for (const id of ['bp-shot-tip', 'bp-copy-failed', 'bp-shot-copy-failed', 'bp-open-tab-error']) {
+    await expect(page.getByTestId(id), id).toHaveCount(0);
+  }
+
+  const layout = await page.evaluate(() => {
+    const root = document.querySelector('bugpack-root')?.shadowRoot;
+    if (!root) throw new Error('找不到抽屜');
+    const get = (id: string) => {
+      const el = root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      if (!el) throw new Error(`找不到 ${id}`);
+      return el;
+    };
+    const box = (el: Element) => {
+      const { top, bottom, left, right, width, height } = el.getBoundingClientRect();
+      return { top, bottom, left, right, width, height };
+    };
+    // 摘要的可捲容器：從縮圖列往上找第一個 overflow-y 可捲的祖先
+    let scroller = get('bp-shot').parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
+    if (!scroller) throw new Error('找不到摘要的可捲容器');
+    return {
+      scrollTop: scroller.scrollTop,
+      scroller: box(scroller),
+      drawer: box(get('bp-state')),
+      parts: ['bp-redaction', 'bp-shot', 'bp-summary', 'bp-note'].map((id) => ({
+        id,
+        ...box(get(id)),
+      })),
+      thumb: box(get('bp-shot-thumb')),
+      remove: box(get('bp-shot-remove')),
+      copy: box(get('bp-copy')),
+      again: box(get('bp-copy-text-again')),
+    };
+  });
+  expect(layout.drawer).toMatchObject({ left: 860, width: 420, height: REAL.height });
+  expect(layout.scrollTop).toBe(0);
+  for (const part of layout.parts) {
+    expect(part.height, part.id).toBeGreaterThan(0);
+    expect(part.top, `${part.id} 上緣`).toBeGreaterThanOrEqual(layout.scroller.top);
+    expect(part.bottom, `${part.id} 下緣`).toBeLessThanOrEqual(layout.scroller.bottom);
+  }
+  expect(layout.thumb).toMatchObject({ width: 96, height: 60 });
+  expect(layout.remove.left - layout.thumb.right).toBeGreaterThanOrEqual(12);
+  expect(layout.remove.bottom).toBeLessThanOrEqual(layout.parts[1]!.bottom);
+  expect(layout.copy.height).toBe(40);
+  expect(layout.again.bottom).toBeLessThanOrEqual(REAL.height);
+}
+
+/** 03：全文區露出的內容（R032 第 3 節 C）；回傳「### API Calls」距內距頂端的距離與看得到的遮蔽標籤數 */
+function readPreLayout(page: Page): Promise<{ headingOffset: number; visibleMarks: number }> {
+  return page.getByTestId('bp-pre').evaluate((pre) => {
+    const box = pre.getBoundingClientRect();
+    const paddingTop = Number.parseFloat(getComputedStyle(pre).paddingTop) || 0;
+    let headingOffset = Number.NaN;
+    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = node.textContent?.indexOf('### API Calls') ?? -1;
+      if (index < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      headingOffset = range.getBoundingClientRect().top - box.top - paddingTop;
+      break;
+    }
+    const visibleMarks = [...pre.querySelectorAll('[data-testid="bp-mark"]')].filter((mark) => {
+      const rect = mark.getBoundingClientRect();
+      return rect.top >= box.top && rect.bottom <= box.bottom;
+    }).length;
+    return { headingOffset, visibleMarks };
+  });
+}
+
 /** 設定頁：等五個區塊載入完成、過場動畫跑完（同 options-shots.spec.ts 的等待條件） */
 async function waitOptionsLoaded(page: Page, domainRows: number): Promise<void> {
   await expect(page.getByTestId('options-domain-row')).toHaveCount(domainRows);
@@ -254,6 +343,7 @@ async function waitOptionsLoaded(page: Page, domainRows: number): Promise<void> 
   await expect(page.getByTestId('options-redact-pii')).toBeVisible();
   await expect(page.getByTestId('options-blacklist')).toBeEnabled();
   await expect(page.getByTestId('options-default-preset')).toBeEnabled();
+  await expect(page.getByTestId('options-attach-screenshot')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
 }
 
@@ -269,12 +359,26 @@ for (const lang of ['en', 'zh_TW'] as const) {
     const server = await startDemoServer();
     const composer = await chromium.launch({ channel: 'chromium', headless: true });
     const userDataDir = createUserDataDir();
-    const context = await launchWithExtension(userDataDir, lang === 'en' ? 'en' : 'zh-TW');
+    const extension = makeAllUrlsExtension();
+    let context: BrowserContext | undefined;
     try {
+      context = await launchWithExtension(
+        userDataDir,
+        lang === 'en' ? 'en' : 'zh-TW',
+        extension.path,
+      );
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+        origin: new URL(server.checkoutUrl).origin,
+      });
       const sw = await getServiceWorker(context);
       await waitForInstall(sw);
-      // 首次錄製提示已看過：錄製條不展開附帶條
-      await setUi(sw, { recTipShownCount: 2, recTipDismissed: false });
+      // 首次提示都已看過：錄製條不展開附帶條、縮圖列下方不出現提示
+      await setUi(sw, {
+        recTipShownCount: 2,
+        recTipDismissed: false,
+        shotTipShownCount: 2,
+        shotTipDismissed: true,
+      });
 
       // ── 01 手動錄製中 ──
       const recPage = await context.newPage();
@@ -316,7 +420,7 @@ for (const lang of ['en', 'zh_TW'] as const) {
       await expect(recPage.locator('bugpack-recbar')).toHaveCount(0);
       await recPage.close();
 
-      // ── 02 抽屜摘要（Dashcam 擷取） ──
+      // ── 02／03 共用同一次 Dashcam 擷取 ──
       // 依頁面載入後的時間點操作：時間軸間隔像真人，抽屜頁首「最近 N 秒」重拍固定為 8 秒
       const page = await context.newPage();
       await openDemo(page, server);
@@ -341,42 +445,46 @@ for (const lang of ['en', 'zh_TW'] as const) {
       const note = page.getByTestId('bp-note');
       await note.fill(NOTES[lang]);
       await note.blur();
-      // 摘要模式不出現垂直捲軸（shadow root 內沒有「可捲且內容溢出」的元素）
-      const overflowing = await page.evaluate(() => {
-        const root = document.querySelector('bugpack-root')?.shadowRoot;
-        if (!root) return ['no-root'];
-        return Array.from(root.querySelectorAll<HTMLElement>('*'))
-          .filter((el) => {
-            const overflowY = getComputedStyle(el).overflowY;
-            return (
-              (overflowY === 'auto' || overflowY === 'scroll') &&
-              el.scrollHeight > el.clientHeight + 1
-            );
-          })
-          .map((el) => el.getAttribute('data-testid') ?? el.tagName);
-      });
-      expect(overflowing).toEqual([]);
       // 示範頁右欄完全被抽屜蓋住（左緣 ≥ 抽屜左緣），抽屜左側不露出被切斷的卡片殘片
       const drawerLeft = (await state.boundingBox())?.x ?? -1;
       const asideLeft = (await page.locator('main.main > aside').boundingBox())?.x ?? -1;
       expect(drawerLeft).toBeGreaterThan(0);
       expect(asideLeft).toBeGreaterThanOrEqual(drawerLeft);
-      await blurAll(page);
-      await parkMouse(page, 400, 700);
-      await compose(composer, await shootReal(page), '02-drawer-timeline', lang, out('02-drawer-timeline'));
 
-      // ── 03 檢視全文 Markdown ──
+      // ── 03 檢視全文 Markdown（先拍：還沒複製，按鈕停在第一步） ──
       await page.getByTestId('bp-fulltext').click();
       await expect(state).toHaveAttribute('data-state', 'fulltext');
       await expect(page.getByTestId('bp-pre')).toBeVisible();
       const text = await page.getByTestId('bp-pre').evaluate((pre) => pre.textContent ?? '');
       expect(text).toContain('### API Calls');
+      expect(text).toContain('**Screenshot**');
       expect(text).toMatch(/\[REDACTED_[A-Z_]+\]/);
       await waitStable(page);
       await scrollPreToApiCalls(page);
+      const preLayout = await readPreLayout(page);
+      expect(preLayout.headingOffset).toBeGreaterThanOrEqual(8);
+      expect(preLayout.headingOffset).toBeLessThanOrEqual(16);
+      expect(preLayout.visibleMarks).toBeGreaterThanOrEqual(2);
+      const copyButton = page.getByTestId('bp-copy');
+      await expect(copyButton).toHaveText(lang === 'en' ? 'Copy for AI' : '複製給 AI');
+      await expect(page.getByTestId('bp-copy-failed')).toHaveCount(0);
+      await expect(page.getByTestId('bp-copy-text-again')).toHaveCount(0);
+      await expect(state.locator('footer')).not.toContainText(/Claude|Cursor|Windsurf/i);
       await blurAll(page);
       await parkMouse(page, 400, 700);
       await compose(composer, await shootReal(page), '03-markdown-for-ai', lang, out('03-markdown-for-ai'));
+
+      // ── 02 抽屜摘要（主打）：複製文字後，按鈕變成「再複製截圖」再拍 ──
+      await page.getByTestId('bp-back').click();
+      await expect(state).toHaveAttribute('data-state', 'ready');
+      await copyButton.click();
+      await expect(copyButton).toHaveText(lang === 'en' ? 'Copy screenshot next' : '再複製截圖', {
+        timeout: 10_000,
+      });
+      await blurAll(page);
+      await parkMouse(page, 400, 700);
+      await expectDrawerLayout(page, lang);
+      await compose(composer, await shootReal(page), '02-drawer-timeline', lang, out('02-drawer-timeline'));
       await page.close();
 
       // ── 04／05 設定頁（storage 預寫，不經輸入 → 不會出現「已儲存」徽章） ──
@@ -408,46 +516,53 @@ for (const lang of ['en', 'zh_TW'] as const) {
         'data-visible',
         'true',
       );
+      await expect(options.getByTestId('options-attach-screenshot')).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(options.getByTestId('options-output-saved')).not.toHaveAttribute(
+        'data-visible',
+        'true',
+      );
       await parkMouse(options, 4, 4);
 
-      await options.evaluate((top) => {
-        const section = document.getElementById('redaction');
-        if (!section) throw new Error('找不到遮蔽區');
-        window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY - top);
-      }, REDACTION_TOP);
-      // 遮蔽卡上緣留 REDACTION_TOP px，上一張卡片（快捷鍵）完全捲出畫面，不留底邊殘影
-      const redactionLayout = await options.evaluate(() => {
-        const section = document.getElementById('redaction')!;
-        const prev = section.previousElementSibling;
+      const settingsLayout = await options.evaluate(({ min, max }) => {
+        const redaction = document.getElementById('redaction');
+        const output = document.getElementById('output');
+        const aboutTitle = document.getElementById('options-about-title');
+        const prev = redaction?.previousElementSibling;
+        if (!redaction || !output || !aboutTitle || !prev) throw new Error('找不到設定頁區塊');
+        const top = redaction.getBoundingClientRect().top;
+        const pairHeight = output.getBoundingClientRect().bottom - top;
+        const target = Math.min(max, Math.max(min, Math.floor((innerHeight - pairHeight) / 2)));
+        window.scrollTo(0, top + window.scrollY - target);
         return {
-          top: Math.round(section.getBoundingClientRect().top),
-          prevBottom: prev ? prev.getBoundingClientRect().bottom : -1,
+          prevBottom: prev.getBoundingClientRect().bottom,
+          redactionTop: redaction.getBoundingClientRect().top,
+          pairHeight,
+          outputBottom: output.getBoundingClientRect().bottom,
+          outputContentBottom: output.lastElementChild!.getBoundingClientRect().bottom,
+          aboutTitleTop: aboutTitle.getBoundingClientRect().top,
         };
-      });
-      expect(redactionLayout.top).toBe(REDACTION_TOP);
-      expect(redactionLayout.prevBottom).toBeLessThanOrEqual(0);
-      // 底部不可有半截殘字：About 卡內「已知限制」那列文字要嘛完整在畫面內、要嘛完全在畫面外
-      const limitsText = await options.evaluate(() => {
-        const toggle = document.getElementById('options-known-limits-toggle');
-        if (!toggle) throw new Error('找不到已知限制列');
-        const range = document.createRange();
-        range.selectNodeContents(toggle);
-        const rect = range.getBoundingClientRect();
-        return { top: rect.top, bottom: rect.bottom };
-      });
-      const limitsFullyIn = limitsText.top >= 0 && limitsText.bottom <= REAL.height;
-      const limitsFullyOut = limitsText.top >= REAL.height;
-      expect(
-        limitsFullyIn || limitsFullyOut,
-        `已知限制列文字 top=${limitsText.top} bottom=${limitsText.bottom}`,
-      ).toBe(true);
+      }, REDACTION_TOP);
+      // 上一張卡完全捲出；遮蔽、輸出兩張卡的內容完整在畫面內；關於卡的標題完全在畫面外（不切字）。
+      // en 兩張卡實測合計 723px，比畫面高：放得下才要求整張卡完整，放不下時只容許卡片底部留白出畫面
+      expect(settingsLayout.prevBottom).toBeLessThanOrEqual(0);
+      expect(settingsLayout.redactionTop).toBeGreaterThanOrEqual(REDACTION_TOP.min - 0.5);
+      expect(settingsLayout.outputContentBottom).toBeLessThanOrEqual(REAL.height - 12);
+      if (settingsLayout.pairHeight + REDACTION_TOP.min <= REAL.height) {
+        expect(settingsLayout.outputBottom).toBeLessThanOrEqual(REAL.height);
+      }
+      expect(settingsLayout.aboutTitleTop).toBeGreaterThanOrEqual(REAL.height);
       await compose(composer, await shootReal(options), '04-settings-redaction', lang, out('04-settings-redaction'));
 
       await options.evaluate(() => window.scrollTo(0, 0));
+      await expect(options.getByTestId('options-version')).toHaveText(`v${version}`);
       await compose(composer, await shootReal(options), '05-dashcam-domains', lang, out('05-dashcam-domains'));
       await options.close();
     } finally {
-      await context.close();
+      await context?.close();
+      extension.remove();
       await composer.close();
       await server.close();
       removeUserDataDir(userDataDir);

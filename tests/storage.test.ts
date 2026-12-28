@@ -152,6 +152,12 @@ describe('migrateSettings', () => {
     expect(migrateSettings({ defaultPromptPreset: 42 }).defaultPromptPreset).toBe('generic');
   });
 
+  it('attachScreenshot 預設開，布林值保留，非布林用預設', () => {
+    expect(migrateSettings({}).attachScreenshot).toBe(true);
+    expect(migrateSettings({ attachScreenshot: false }).attachScreenshot).toBe(false);
+    expect(migrateSettings({ attachScreenshot: 0 }).attachScreenshot).toBe(true);
+  });
+
   it('dashcamDomains 濾掉不合法項目與重複項', () => {
     const settings = migrateSettings({
       dashcamDomains: [
@@ -310,8 +316,24 @@ describe('onSettingsChanged', () => {
 describe('ui 狀態', () => {
   it('空儲存回預設 br、0、false', async () => {
     installFakeStorage();
-    expect(await getUiState()).toEqual({ recBarCorner: 'br', recTipShownCount: 0, recTipDismissed: false });
-    expect(DEFAULT_UI_STATE).toEqual({ recBarCorner: 'br', recTipShownCount: 0, recTipDismissed: false });
+    const expected = {
+      recBarCorner: 'br',
+      recTipShownCount: 0,
+      recTipDismissed: false,
+      shotTipShownCount: 0,
+      shotTipDismissed: false,
+    };
+    expect(await getUiState()).toEqual(expected);
+    expect(DEFAULT_UI_STATE).toEqual(expected);
+  });
+
+  it('截圖提示欄位：合法值保留，壞值用預設', () => {
+    expect(migrateUiState({ shotTipShownCount: 2.7, shotTipDismissed: true })).toEqual({
+      ...DEFAULT_UI_STATE,
+      shotTipShownCount: 2,
+      shotTipDismissed: true,
+    });
+    expect(migrateUiState({ shotTipShownCount: -1, shotTipDismissed: 1 })).toEqual(DEFAULT_UI_STATE);
   });
 
   it('壞值用預設', () => {
@@ -332,7 +354,13 @@ describe('ui 狀態', () => {
   it('updateUiState 只改指定欄位並寫到 local 的 ui 鍵，不碰 settings', async () => {
     const fake = installFakeStorage({ ui: { recBarCorner: 'tl', recTipShownCount: 2, recTipDismissed: false } });
     const result = await updateUiState({ recTipDismissed: true });
-    expect(result).toEqual({ recBarCorner: 'tl', recTipShownCount: 2, recTipDismissed: true });
+    expect(result).toEqual({
+      recBarCorner: 'tl',
+      recTipShownCount: 2,
+      recTipDismissed: true,
+      shotTipShownCount: 0,
+      shotTipDismissed: false,
+    });
     expect(fake.data.get('ui')).toEqual(result);
     expect(fake.data.has('settings')).toBe(false);
   });

@@ -18,6 +18,12 @@
   pointer-events: none !important;
 }
 
+/* 拍照瞬間藏起整個 UI（mountRoot.ts 的 hideOwnUi）：要寫在 shadow 內，宿主 inline 樣式會被上面的
+   all: initial 蓋過；不用 visibility／display，否則抽屜會掉焦點 */
+:host([data-bp-shot-hidden]) {
+  opacity: 0 !important;
+}
+
 /* 自補的重設規則包進 base layer：排在 Tailwind utilities 之前，任何 utility 類都蓋得過 */
 @layer base {
   /* 自補 box-sizing 與邊框重設（取代 preflight 的這兩項）：
@@ -96,6 +102,20 @@
 
 .bp-drawer-in {
   animation: bp-drawer-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 截圖檢視層（T077，R030）：只淡入、不縮放 */
+@keyframes bp-viewer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bp-viewer-in {
+  animation: bp-viewer-in 120ms ease-out;
 }
 
 /* ── 錄製條（T017，R009）── */
@@ -177,6 +197,12 @@
 
   .bp-superseded-bar {
     display: none !important;
+  }
+
+  /* 檢視層直接出現 */
+  .bp-viewer-in {
+    animation: none !important;
+    opacity: 1 !important;
   }
 
   /* 紅點停閃，改靜態淡紅外暈表示錄製中 */

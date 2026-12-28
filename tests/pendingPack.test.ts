@@ -16,19 +16,22 @@ import {
   NAVIGATION_SETTLE_MS,
   openPending,
   PENDING_TTL_MS,
+  purgeExpired,
   saveFallbackPack,
 } from '../src/background/pendingPack.ts';
 import { handleDrawerLinkMessage, isOpenPreviewMeta } from '../src/background/drawerLinks.ts';
 import {
   getPending,
   getRec,
+  getShot,
   listPending,
   setPending,
   setRec,
   type PendingPack,
   type RecState,
 } from '../src/services/storage.ts';
-import type { TimelineEvent } from '../src/types/index.ts';
+import { enqueueForTab } from '../src/background/tabSerial.ts';
+import { LIMITS, type TimelineEvent } from '../src/types/index.ts';
 import type { OpenPreviewMeta, RecSyncMessage, RuntimeMessage } from '../src/types/messages.ts';
 
 const TAB = 7;
@@ -841,6 +844,14 @@ describe('T018：複製失敗備援（fallback pack）與設定頁連結', () =>
     });
   });
 
+  it('openOptions 訊息：output 開設定頁 #output（T084）', async () => {
+    handleDrawerLinkMessage({ type: 'openOptions', section: 'output' }, SELF);
+    await settle();
+    expect(fake.tabs.create.mock.calls).toEqual([
+      [{ url: 'chrome-extension://bugpack/src/options/index.html#output' }],
+    ]);
+  });
+
   it('別的擴充功能、不是來自分頁、或格式壞掉的訊息：一律不處理', async () => {
     const foreign = { id: 'evil', tab: { id: TAB } } as unknown as chrome.runtime.MessageSender;
     const noTab = { id: 'bugpack' } as unknown as chrome.runtime.MessageSender;
@@ -941,5 +952,381 @@ describe('T018：複製失敗備援（fallback pack）與設定頁連結', () =>
     delete withoutNote.note;
     expect(isOpenPreviewMeta(withoutNote)).toBe(false);
     expect(isOpenPreviewMeta({ ...FALLBACK_META, notCaptured: [1] })).toBe(false);
+  });
+
+  // ── T080：帶截圖 ──
+
+  const DATA_URL = 'data:image/jpeg;base64,AAAA';
+  const isShot = (items: Record<string, unknown>) =>
+    Object.keys(items).some((key) => key.startsWith('shot:'));
+
+  /** 送 openPreview 並等處理完；回傳抽屜收到的回覆與存下的 fallback */
+  async function openPreview(shot: unknown, meta: object = {}) {
+    const sendResponse = vi.fn();
+    const message = {
+      ...openPreviewMsg({ ...FALLBACK_META, ...meta }),
+      shot,
+    } as unknown as RuntimeMessage;
+    handleDrawerLinkMessage(message, SELF, sendResponse);
+    await settle();
+    return { reply: sendResponse.mock.calls, saved: (await listPending('fallback'))[0] };
+  }
+
+  it('T080：帶圖與 copyStep：開分頁之前就存好圖，copyStep 寫進 pending.meta', async () => {
+    let shotsAtOpen = 0;
+    fake.tabs.create.mockImplementationOnce(async () => {
+      shotsAtOpen = [...fake.data.keys()].filter((key) => key.startsWith('shot:')).length;
+      return { id: 99, url: undefined };
+    });
+    const { reply, saved } = await openPreview(
+      { dataUrl: DATA_URL, kind: 'capture' },
+      { copyStep: 'image' },
+    );
+    expect(reply).toEqual([[{ ok: true }]]);
+    expect(shotsAtOpen).toBe(1);
+    expect(saved?.meta.copyStep).toBe('image');
+    expect(await getShot(saved!.packId)).toMatchObject({
+      status: 'ok',
+      kind: 'capture',
+      dataUrl: DATA_URL,
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ['沒帶', undefined],
+    ['不是物件', DATA_URL],
+    ['不是 JPEG', { dataUrl: 'data:image/png;base64,AAAA', kind: 'capture' }],
+    ['不是字串', { dataUrl: 1, kind: 'capture' }],
+    [
+      '過長',
+      {
+        dataUrl: 'data:image/jpeg;base64,'.padEnd(LIMITS.shotMaxChars + 1, 'A'),
+        kind: 'capture',
+      },
+    ],
+    ['kind 不合法', { dataUrl: DATA_URL, kind: 'evil' }],
+  ])('T080：圖%s → 沒有圖但仍開分頁；帶 copyStep 則算失敗', async (_name, shot) => {
+    const { reply, saved } = await openPreview(shot);
+    expect(reply).toEqual([[{ ok: true }]]);
+    expect(await getShot(saved!.packId)).toBeUndefined();
+    expect(fake.tabs.create).toHaveBeenCalledTimes(1);
+
+    await discardPending(saved!.packId);
+    const image = await openPreview(shot, { copyStep: 'image' });
+    expect(image.reply).toEqual([[{ ok: false }]]);
+    expect(image.saved).toBeUndefined();
+    expect(fake.tabs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('T080：長度剛好等於上限的圖可以存', async () => {
+    const dataUrl = 'data:image/jpeg;base64,'.padEnd(LIMITS.shotMaxChars, 'A');
+    const { saved } = await openPreview({ dataUrl, kind: 'capture' });
+    expect((await getShot(saved!.packId))?.status).toBe('ok');
+  });
+
+  it('T080：圖存不進去：沒帶 copyStep 仍開分頁；帶 copyStep 回失敗、不開分頁、pending 已刪', async () => {
+    fake.setQuota((items) => isShot(items) && JSON.stringify(items).includes(DATA_URL));
+    const shot = { dataUrl: DATA_URL, kind: 'capture' };
+    const text = await openPreview(shot);
+    expect(text.reply).toEqual([[{ ok: true }]]);
+    expect((await getShot(text.saved!.packId))?.status).toBe('failed');
+    expect(fake.tabs.create).toHaveBeenCalledTimes(1);
+    await discardPending(text.saved!.packId);
+
+    const image = await openPreview(shot, { copyStep: 'image' });
+    expect(image.reply).toEqual([[{ ok: false }]]);
+    expect(fake.tabs.create).toHaveBeenCalledTimes(1);
+    expect(fake.data.size).toBe(0);
+  });
+
+  it('T080：copyStep 不是 image 的 meta 不通過', () => {
+    expect(isOpenPreviewMeta({ ...FALLBACK_META, copyStep: 'image' })).toBe(true);
+    expect(isOpenPreviewMeta({ ...FALLBACK_META, copyStep: 'text' })).toBe(false);
+  });
+});
+
+describe('T080：換頁後取回補拍', () => {
+  const DATA_URL = 'data:image/jpeg;base64,BBBB';
+  /** 分頁目前的網址；undefined＝讀不到 */
+  let url: string | undefined;
+  let settings: Record<string, unknown>;
+  const captureVisibleTab = vi.fn<() => Promise<string>>();
+  /** 送到網頁的 shotUi */
+  const shotUi = () =>
+    fake.tabs.sendMessage.mock.calls
+      .map(([, message]) => message as { type: string; hidden?: boolean; token?: string })
+      .filter(({ type }) => type === 'shotUi');
+
+  beforeEach(async () => {
+    url = 'http://app.test/new-page';
+    settings = {};
+    captureVisibleTab.mockReset().mockImplementation(async () => DATA_URL);
+    fake.tabs.get.mockImplementation(
+      async (id) =>
+        ({ id, url, active: true, windowId: 1 }) as unknown as { id: number; url: string },
+    );
+    Object.assign(fake.tabs, {
+      captureVisibleTab,
+      onActivated: { addListener: vi.fn(), removeListener: vi.fn() },
+    });
+    Object.assign(chrome.storage, { local: { get: async () => ({ settings }) } });
+    fake.replies.shotUi = () => ({ ok: true });
+    await setPending(pack({ packId: 'p1' }));
+  });
+
+  const expectOpened = (times = 1) => expect(fake.tabs.create).toHaveBeenCalledTimes(times);
+
+  it('同主機：藏 UI → 拍照 → 以同一個 token 還原；開分頁前已標記取回並存好圖', async () => {
+    let atOpen: unknown;
+    fake.tabs.create.mockImplementationOnce(async () => {
+      atOpen = { shot: await getShot('p1'), retrieved: (await getPending('p1'))?.retrieved };
+      return { id: 99, url: undefined };
+    });
+    expect(await openPending(TAB)).toBe(true);
+    expect(atOpen).toMatchObject({
+      shot: { status: 'ok', kind: 'afterNavigation', dataUrl: DATA_URL },
+      retrieved: true,
+    });
+    const [hide, show] = shotUi();
+    expect(shotUi()).toHaveLength(2);
+    expect(hide).toMatchObject({ hidden: true, token: expect.stringMatching(/.{8,}/) });
+    expect(show).toEqual({ ...hide, hidden: false });
+  });
+
+  it('第二次取回：再開一頁，沿用同一張、不重拍', async () => {
+    await openPending(TAB);
+    await openPending(TAB);
+    expectOpened(2);
+    expect(captureVisibleTab).toHaveBeenCalledTimes(1);
+    expect((await getShot('p1'))?.dataUrl).toBe(DATA_URL);
+  });
+
+  it('設定關閉：不拍、不存紀錄，仍開預覽頁', async () => {
+    settings = { attachScreenshot: false };
+    await openPending(TAB);
+    expectOpened();
+    expect(captureVisibleTab).not.toHaveBeenCalled();
+    expect(shotUi()).toHaveLength(0);
+    expect(await getShot('p1')).toBeUndefined();
+  });
+
+  it('讀設定失敗：不知道有沒有關閉，不拍、不存紀錄，仍開預覽頁', async () => {
+    Object.assign(chrome.storage, {
+      local: { get: () => Promise.reject(new Error('storage broken')) },
+    });
+    expect(await openPending(TAB)).toBe(true);
+    expectOpened();
+    expect(captureVisibleTab).toHaveBeenCalledTimes(0);
+    expect(shotUi()).toHaveLength(0);
+    expect(fake.data.has('shot:p1')).toBe(false);
+  });
+
+  it.each<[string, string | undefined, string]>([
+    ['主機不同', 'http://evil.test/', 'otherSite'],
+    ['連接埠不同', 'http://app.test:8080/', 'otherSite'],
+    ['讀不到網址', undefined, 'failed'],
+    ['網址無法解析', 'not a url', 'failed'],
+  ])('%s：不拍也不動網頁的 UI，仍開預覽頁', async (_name, current, status) => {
+    url = current;
+    await openPending(TAB);
+    expectOpened();
+    expect(captureVisibleTab).not.toHaveBeenCalled();
+    expect(shotUi()).toHaveLength(0);
+    expect((await getShot('p1'))?.status).toBe(status);
+  });
+
+  it('藏 UI 期間換到別的主機：拍照服務自己看不出來，圖仍要丟掉', async () => {
+    fake.replies.shotUi = () => {
+      url = 'http://evil.test/';
+      return { ok: true };
+    };
+    await openPending(TAB);
+    expectOpened();
+    // 前提：真的拍到了別的網站
+    expect(captureVisibleTab).toHaveBeenCalledTimes(1);
+    expect(await getShot('p1')).toMatchObject({ status: 'otherSite' });
+    expect(await getShot('p1')).not.toHaveProperty('dataUrl');
+  });
+
+  it.each<[string, () => unknown, number, string]>([
+    [
+      '沒有接收者',
+      () => {
+        throw new Error('Could not establish connection. Receiving end does not exist.');
+      },
+      1,
+      'ok',
+    ],
+    ['回 ok: false', () => ({ ok: false }), 0, 'failed'],
+    ['逾時', () => new Promise(() => {}), 0, 'failed'],
+    [
+      '通道中途關閉',
+      () => {
+        throw new Error('A listener indicated an asynchronous response, but the channel closed');
+      },
+      0,
+      'failed',
+    ],
+  ])('shotUi %s：拍或不拍都開預覽頁，也都送還原', async (name, reply, shots, status) => {
+    fake.replies.shotUi = reply;
+    const opened = openPending(TAB);
+    await vi.advanceTimersByTimeAsync(249);
+    if (name === '逾時') expectOpened(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await opened).toBe(true);
+    expectOpened();
+    expect(captureVisibleTab).toHaveBeenCalledTimes(shots);
+    expect((await getShot('p1'))?.status).toBe(status);
+    expect(shotUi().map(({ hidden }) => hidden)).toEqual([true, false]);
+  });
+
+  it('拍照失敗、永不回覆或圖存不進去：都開預覽頁，文字還在', async () => {
+    captureVisibleTab.mockRejectedValueOnce(new Error('no permission'));
+    await openPending(TAB);
+    expectOpened(1);
+    expect((await getShot('p1'))?.status).toBe('failed');
+
+    await setPending(pack({ packId: 'p2', createdAt: Date.now() + 1 }));
+    captureVisibleTab.mockImplementationOnce(() => new Promise(() => {}));
+    const hung = openPending(TAB);
+    await vi.advanceTimersByTimeAsync(LIMITS.shotTimeoutMs);
+    expect(await hung).toBe(true);
+    expectOpened(2);
+    expect((await getShot('p2'))?.status).toBe('failed');
+
+    await setPending(pack({ packId: 'p3', createdAt: Date.now() + 2 }));
+    fake.setQuota((items) => 'shot:p3' in items);
+    expect(await openPending(TAB)).toBe(true);
+    expectOpened(3);
+    expect((await getPending('p3'))?.events).toHaveLength(1);
+  });
+
+  it('標記取回時配額不足（會清掉既有截圖）：剛拍的圖不受影響', async () => {
+    let rejected = false;
+    fake.setQuota((items) => {
+      const first = 'pending:p1' in items && !rejected;
+      if (first) rejected = true;
+      return first;
+    });
+    fake.data.set('pending:old', pack({ packId: 'old', tabId: OTHER_TAB, createdAt: 1 }));
+    await openPending(TAB);
+    expect(rejected).toBe(true);
+    expect((await getPending('p1'))?.retrieved).toBe(true);
+    expect((await getShot('p1'))?.status).toBe('ok');
+  });
+
+  it('拍照期間打包被丟掉：不寫回打包與截圖，也不開空的預覽頁', async () => {
+    captureVisibleTab.mockImplementationOnce(async () => {
+      await discardPending('p1');
+      return DATA_URL;
+    });
+    expect(await openPending(TAB)).toBe(false);
+    expectOpened(0);
+    expect(fake.data.size).toBe(0);
+  });
+
+  it('標記取回的讀與寫之間被丟掉：不寫回來', async () => {
+    let discarded: Promise<void> | undefined;
+    const get = fake.session.get.getMockImplementation()!;
+    fake.session.get.mockImplementation(async (key) => {
+      const value = await get(key);
+      if (key === 'pending:p1' && !discarded) {
+        discarded = discardPending('p1');
+        // 讓刪除有機會搶在寫入之前
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      }
+      return value;
+    });
+    await openPending(TAB);
+    await discarded;
+    expect(discarded).toBeDefined();
+    expect(fake.data.size).toBe(0);
+  });
+
+  it('拍照期間被新的打包取代：改開新的那一筆', async () => {
+    captureVisibleTab.mockImplementationOnce(async () => {
+      await discardPending('p1');
+      await setPending(pack({ packId: 'p2' }));
+      return DATA_URL;
+    });
+    expect(await openPending(TAB)).toBe(true);
+    expect(fake.tabs.create.mock.calls).toEqual([
+      [{ url: 'chrome-extension://bugpack/src/preview/index.html?pack=p2' }],
+    ]);
+  });
+
+  it('同時取回兩次：共用同一次；失敗後再呼叫會重新執行', async () => {
+    fake.tabs.create.mockRejectedValueOnce(new Error('No current window'));
+    const both = await Promise.allSettled([openPending(TAB), openPending(TAB)]);
+    expect(both.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+    expectOpened(1);
+    expect(captureVisibleTab).toHaveBeenCalledTimes(1);
+
+    expect(await Promise.all([openPending(TAB), openPending(TAB)])).toEqual([true, true]);
+    expectOpened(2);
+  });
+
+  it('補拍期間再按快捷鍵：仍是同一次取回，不開始錄製', async () => {
+    let shutter!: () => void;
+    captureVisibleTab.mockImplementationOnce(
+      () => new Promise((resolve) => (shutter = () => resolve(DATA_URL))),
+    );
+    const first = onManualShortcut(TAB);
+    await settle();
+    expect((await getPending('p1'))?.retrieved).toBe(true);
+    const second = onManualShortcut(TAB);
+    await settle();
+    shutter();
+    await Promise.all([first, second]);
+    expectOpened(1);
+    expect(fake.log).not.toContain('send:startManual');
+  });
+
+  it.each<[string, string | null]>([
+    ['isManualRecording', `rec:${TAB}`],
+    ['hasUnretrievedNavigation', null],
+  ])('快捷鍵在 %s 等待期間才開始取回：併入同一次，不開始錄製', async (_name, awaitedKey) => {
+    let shutter!: () => void;
+    captureVisibleTab.mockImplementationOnce(
+      () => new Promise((resolve) => (shutter = () => resolve(DATA_URL))),
+    );
+    const get = fake.session.get.getMockImplementation()!;
+    let retrieval: Promise<boolean> | undefined;
+    fake.session.get.mockImplementation(async (key) => {
+      if (key === awaitedKey && !retrieval) {
+        // 快捷鍵正在等這次讀取：這時才從 Popup 取回，而且已經標記完
+        retrieval = openPending(TAB);
+        while (!(fake.data.get('pending:p1') as PendingPack).retrieved) await Promise.resolve();
+      }
+      return get(key);
+    });
+    const pressed = onManualShortcut(TAB);
+    await settle();
+    expect(retrieval).toBeDefined();
+    shutter();
+    await Promise.all([pressed, retrieval]);
+    expectOpened(1);
+    expect(captureVisibleTab).toHaveBeenCalledTimes(1);
+    expect(fake.log).not.toContain('send:startManual');
+  });
+
+  it('佇列工作內與外部同時取回：不死結，只開一頁', async () => {
+    const results: boolean[] = [];
+    const queued = enqueueForTab(TAB, async () => {
+      // 讓外部的呼叫先登記
+      await Promise.resolve();
+      results.push(await openPending(TAB));
+    });
+    void openPending(TAB).then((ok) => results.push(ok));
+    void queued.then(() => results.push(true));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(results).toEqual([true, true, true]);
+    expectOpened(1);
+  });
+
+  it('清過期打包時一併清掉孤兒截圖', async () => {
+    fake.data.set('shot:ghost', { packId: 'ghost' });
+    await purgeExpired();
+    expect([...fake.data.keys()]).toEqual(['pending:p1']);
   });
 });

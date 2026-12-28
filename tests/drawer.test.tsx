@@ -1059,3 +1059,641 @@ describe('T044：手動錄製標題列「共 N 秒」（R010 #3c）', () => {
     expect(subtitleText({ mode: 'dashcam', durationSec: 15 })).toContain('Dashcam · 最近 15 秒');
   });
 });
+
+describe('T078：兩步按鈕', () => {
+  type Shot = NonNullable<DrawerProps['shot']>;
+  type Pending = { resolve: () => void; reject: (error: Error) => void };
+  const SHOT: Shot = { id: 'a', status: 'ok', kind: 'capture', dataUrl: 'data:image/jpeg;base64,QQ==' };
+  const COPY = 'Copy for AI';
+  const TEXT_COPIED = 'Text copied';
+  const NEXT = 'Copy screenshot next';
+  const SHOT_COPIED = 'Screenshot copied';
+  const IN_TAB = 'Open in new tab to copy screenshot';
+  const SHOT_TAB_FAILED = "Couldn't open a new tab. Try again.";
+
+  /** 每次寫入都停在這裡，由測試決定何時成功或失敗；autoOk 時直接成功 */
+  let texts: Pending[];
+  let images: Pending[];
+  let autoOk: boolean;
+  const writeText = vi.fn();
+  const writeImage = vi.fn();
+  let current: Partial<DrawerProps>;
+
+  const hold = (list: Pending[]) => () =>
+    autoOk
+      ? Promise.resolve()
+      : new Promise<void>((resolve, reject) => list.push({ resolve, reject }));
+
+  beforeEach(() => {
+    texts = [];
+    images = [];
+    autoOk = true;
+    writeText.mockReset().mockImplementation(hold(texts));
+    writeImage.mockReset().mockImplementation(hold(images));
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      get: () => ({ writeText, write: writeImage }),
+    });
+    vi.stubGlobal(
+      'ClipboardItem',
+      class {
+        constructor(readonly items: Record<string, unknown>) {}
+      },
+    );
+    setExecCommand(false);
+    current = {};
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function show(props: Partial<DrawerProps>): void {
+    current = { ...current, ...props };
+    renderDrawer(current);
+  }
+  async function click(testId: string): Promise<void> {
+    const el = q(testId);
+    if (!el) throw new Error(`找不到 ${testId}`);
+    await act(async () => {
+      el.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  }
+  async function wait(ms: number): Promise<void> {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+  async function settle(pending: Pending | undefined, ok: boolean): Promise<void> {
+    if (!pending) throw new Error('沒有等待中的寫入');
+    await act(async () => {
+      if (ok) pending.resolve();
+      else pending.reject(new Error('denied'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  }
+  /** 走到「再複製截圖」 */
+  async function toImageStep(props: Partial<DrawerProps> = {}): Promise<void> {
+    show({ shot: SHOT, packKey: 'p1', ...props });
+    await click('bp-copy');
+    await wait(2000);
+    expect(copyButtonText()).toBe(canWriteImage() ? NEXT : IN_TAB);
+  }
+  const canWriteImage = () => typeof navigator.clipboard?.write === 'function';
+  /** http:// 網站：沒有 navigator.clipboard，文字走 execCommand */
+  function insecure(): void {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => undefined });
+    setExecCommand(true);
+  }
+  const helpText = () => q('bp-copy')?.nextElementSibling?.textContent ?? '';
+
+  it('兩步走完：文字 → 1999ms 內再按仍是文字 → 滿 2000ms 才複製圖片', async () => {
+    show({ shot: SHOT });
+    expect(copyButtonText()).toBe(COPY);
+    expect(helpText()).toBe('Copy text first, then copy the screenshot');
+    await click('bp-copy');
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+    expect(writeText).toHaveBeenLastCalledWith(MARKDOWN);
+
+    await wait(1999);
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+    await click('bp-copy');
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeImage).not.toHaveBeenCalled();
+
+    // 重新計 2 秒
+    await wait(1999);
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+    await wait(1);
+    expect(copyButtonText()).toBe(NEXT);
+    await click('bp-copy');
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeImage).toHaveBeenCalledTimes(1);
+    expect(Object.keys(writeImage.mock.calls[0]![0][0].items)).toEqual(['image/png']);
+    expect(copyButtonText()).toBe(SHOT_COPIED);
+  });
+
+  it('1900ms 時再按、寫入耗時 500ms：期間不會變成「再複製截圖」，成功後重新計 2 秒', async () => {
+    show({ shot: SHOT });
+    await click('bp-copy');
+    await wait(1900);
+    autoOk = false;
+    await click('bp-copy');
+    await wait(500);
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+    await settle(texts[0], true);
+    await wait(1999);
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+    await wait(1);
+    expect(copyButtonText()).toBe(NEXT);
+  });
+
+  it('圖片複製成功 2 秒後停在「再複製截圖」；改備註（Markdown 變了）回到「複製給 AI」', async () => {
+    await toImageStep();
+    await click('bp-copy');
+    await wait(1999);
+    expect(copyButtonText()).toBe(SHOT_COPIED);
+    await wait(1);
+    expect(copyButtonText()).toBe(NEXT);
+    await wait(10_000);
+    expect(copyButtonText()).toBe(NEXT);
+    show({ markdown: `${MARKDOWN}\nnote` });
+    expect(copyButtonText()).toBe(COPY);
+  });
+
+  it('圖片複製失敗：只有圖片的提示，不進 E3、不切全文；「重新複製文字」可用', async () => {
+    await toImageStep({ onOpenInTab: vi.fn() });
+    autoOk = false;
+    await click('bp-copy');
+    await settle(images[0], false);
+    expect(q('bp-shot-copy-failed')?.textContent).toContain("The screenshot wasn't copied.");
+    expect(q('bp-shot-open-tab')).not.toBeNull();
+    expect(q('bp-copy-failed')).toBeNull();
+    expect(q('bp-state')?.dataset.state).toBe('ready');
+    expect(q('bp-pre')).toBeNull();
+    expect(copyButtonText()).toBe(NEXT);
+
+    autoOk = true;
+    act(() => q('bp-copy-text-again')?.focus());
+    await click('bp-copy-text-again');
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+    expect(q('bp-shot-copy-failed')).toBeNull();
+    // 提示框收起、被按的連結不在了：焦點要留在抽屜內，Esc 才有效
+    expect(root.shadowRoot.activeElement).toBe(q('bp-copy'));
+  });
+
+  it('沒有 onOpenInTab（預覽頁）：失敗時只有說明與「重新複製文字」；不能寫圖也不顯示開分頁文案', async () => {
+    await toImageStep();
+    writeImage.mockImplementation(() => Promise.reject(new Error('denied')));
+    await click('bp-copy');
+    expect(q('bp-shot-copy-failed')).not.toBeNull();
+    expect(q('bp-shot-open-tab')).toBeNull();
+    expect(q('bp-copy-text-again')).not.toBeNull();
+    insecure();
+    show({ onNoteChange: vi.fn() });
+    expect(copyButtonText()).toBe(NEXT);
+  });
+
+  it('圖片失敗後開分頁：帶 step image、處理中停用；失敗在按鈕區顯示且可重試；成功留在第二步', async () => {
+    const results: ((ok: boolean) => void)[] = [];
+    const onOpenInTab = vi.fn(() => new Promise<boolean>((resolve) => results.push(resolve)));
+    const finish = (ok: boolean) =>
+      act(async () => {
+        results.at(-1)!(ok);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    await toImageStep({ onOpenInTab });
+    writeImage.mockImplementation(() => Promise.reject(new Error('denied')));
+    await click('bp-copy');
+
+    await click('bp-shot-open-tab');
+    expect(onOpenInTab).toHaveBeenLastCalledWith({ step: 'image' });
+    expect(q('bp-shot-open-tab')?.hasAttribute('disabled')).toBe(true);
+    expect(q('bp-copy-text-again')?.hasAttribute('disabled')).toBe(true);
+    // 開始時就清掉圖片失敗提示（第 1 列）
+    expect(root.shadowRoot.textContent).not.toContain("The screenshot wasn't copied.");
+    // 上鎖中按主按鈕被忽略
+    await click('bp-copy');
+    expect(writeImage).toHaveBeenCalledTimes(1);
+
+    await finish(false);
+    expect(q('bp-open-tab-error')?.textContent).toBe(SHOT_TAB_FAILED);
+    expect(root.shadowRoot.textContent).not.toContain('Download .md');
+    expect(q('bp-copy-failed')).toBeNull();
+    expect(q('bp-state')?.dataset.state).toBe('ready');
+
+    await click('bp-shot-open-tab');
+    expect(onOpenInTab).toHaveBeenCalledTimes(2);
+    expect(q('bp-open-tab-error')).toBeNull();
+    await finish(true);
+    expect(copyButtonText()).toBe(NEXT);
+    expect(root.shadowRoot.textContent).not.toContain(SHOT_COPIED);
+    expect(q('bp-shot-copy-failed')).toBeNull();
+  });
+
+  it('不能寫圖（http://）：第二步按鈕直接開分頁，不複製圖片；成功留在原步驟、失敗在按鈕區顯示', async () => {
+    insecure();
+    let result = true;
+    const onOpenInTab = vi.fn(() => Promise.resolve(result));
+    await toImageStep({ onOpenInTab });
+    await click('bp-copy');
+    expect(onOpenInTab.mock.calls).toEqual([[{ step: 'image' }]]);
+    expect(writeImage).not.toHaveBeenCalled();
+    expect(copyButtonText()).toBe(IN_TAB);
+    expect(root.shadowRoot.textContent).not.toContain('copied');
+
+    result = false;
+    await click('bp-copy');
+    expect(q('bp-open-tab-error')?.textContent).toBe(SHOT_TAB_FAILED);
+    expect(root.shadowRoot.textContent).not.toContain('Download .md');
+    expect(q('bp-open-tab-error')?.closest('footer')).not.toBeNull();
+    expect(q('bp-copy-failed')).toBeNull();
+    expect(copyButtonText()).toBe(IN_TAB);
+  });
+
+  it('不能寫圖：開分頁處理中主按鈕停用，焦點先停在抽屜，結束後回到主按鈕', async () => {
+    insecure();
+    let finish: (ok: boolean) => void = () => {};
+    const onOpenInTab = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    await toImageStep({ onOpenInTab });
+    act(() => q('bp-copy')?.focus());
+    await click('bp-copy');
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(true);
+    expect(root.shadowRoot.activeElement).toBe(q('bp-state'));
+    await act(async () => {
+      finish(true);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(false);
+    expect(root.shadowRoot.activeElement).toBe(q('bp-copy'));
+  });
+
+  it('「重新複製文字」失敗 → E3；E3 開分頁不帶參數；再按主按鈕成功 → 已複製文字 → 再複製截圖', async () => {
+    const onOpenInTab = vi.fn();
+    await toImageStep({ onOpenInTab });
+    autoOk = false;
+    await click('bp-copy-text-again');
+    await settle(texts[0], false);
+    expect(q('bp-state')?.dataset.state).toBe('e3');
+    expect(q('bp-copy-failed')).not.toBeNull();
+    expect(root.shadowRoot.activeElement).toBe(q('bp-pre'));
+    expect(window.getSelection()?.toString()).toBe(MARKDOWN);
+    expect(copyButtonText()).toBe(COPY);
+    await click('bp-open-tab');
+    expect(onOpenInTab.mock.calls).toEqual([[]]);
+
+    autoOk = true;
+    await click('bp-copy');
+    expect(q('bp-copy-failed')).toBeNull();
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+    await wait(2000);
+    expect(copyButtonText()).toBe(NEXT);
+  });
+
+  it('有圖時的 E3 開分頁失敗：紅盒內仍是原本的字串（請改用 Download .md）', async () => {
+    show({ shot: SHOT, onOpenInTab: () => Promise.resolve(false) });
+    writeText.mockImplementation(() => Promise.reject(new Error('denied')));
+    await click('bp-copy');
+    await click('bp-open-tab');
+    const error = q('bp-open-tab-error');
+    expect(error?.textContent).toBe('Could not open a new tab. Try Download .md instead.');
+    expect(error?.closest('[data-testid="bp-copy-failed"]')).not.toBeNull();
+    expect(root.shadowRoot.textContent).not.toContain(SHOT_TAB_FAILED);
+  });
+
+  it('文字寫入中連點只寫一次；期間 Markdown 變了 → 回第一步、不顯示已複製', async () => {
+    autoOk = false;
+    show({ shot: SHOT });
+    act(() => {
+      q('bp-copy')?.click();
+      q('bp-copy')?.click();
+    });
+    await click('bp-copy');
+    expect(writeText).toHaveBeenCalledTimes(1);
+    show({ markdown: `${MARKDOWN}\nnote` });
+    await settle(texts[0], true);
+    expect(copyButtonText()).toBe(COPY);
+    await click('bp-copy');
+    expect(writeText).toHaveBeenLastCalledWith(`${MARKDOWN}\nnote`);
+  });
+
+  it('state 一直是 ready 只換 packKey：回到第一步、保留全文模式與備註；舊打包的結果回來後狀態不變', async () => {
+    await toImageStep();
+    const noteInput = () => q('bp-note') as HTMLInputElement | null;
+    act(() => {
+      noteInput()!.value = 'typed note';
+      noteInput()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => q('bp-fulltext')?.click());
+    autoOk = false;
+    await click('bp-copy-text-again');
+    show({ packKey: 'p2' });
+    expect(copyButtonText()).toBe(COPY);
+    expect(q('bp-pre')).not.toBeNull();
+    await settle(texts[0], true);
+    expect(copyButtonText()).toBe(COPY);
+
+    // 已解鎖；舊的失敗結果也不進 E3
+    await click('bp-copy');
+    expect(texts).toHaveLength(2);
+    show({ packKey: 'p3' });
+    await settle(texts[1], false);
+    expect(q('bp-copy-failed')).toBeNull();
+    expect(copyButtonText()).toBe(COPY);
+    act(() => q('bp-back')?.click());
+    expect(noteInput()?.value).toBe('typed note');
+  });
+
+  const REMOVED: Shot = { ...SHOT, status: 'removed' };
+  for (const [name, change] of [
+    ['移除截圖', { shot: REMOVED }],
+    ['換 packKey', { packKey: 'p2' }],
+    ['換成沒有截圖列的打包', { packKey: 'p2', shot: undefined }],
+  ] as const) {
+    for (const ok of [true, false]) {
+      it(`圖片寫入中 → ${name} → 按主按鈕：不寫入；圖片寫入${ok ? '成功' : '失敗'}後才恢復`, async () => {
+        await toImageStep();
+        autoOk = false;
+        await click('bp-copy');
+        show(change);
+        expect(copyButtonText()).toBe(COPY);
+        expect(q('bp-copy')?.hasAttribute('disabled')).toBe(true);
+        // 不變灰、游標為等待
+        expect(q('bp-copy')?.className).toContain('disabled:cursor-wait');
+        expect(q('bp-copy')?.className).not.toContain('disabled:bg-slate-200');
+        await click('bp-copy');
+        expect(writeText).toHaveBeenCalledTimes(1);
+
+        await settle(images[0], ok);
+        expect(copyButtonText()).toBe(COPY);
+        expect(q('bp-shot-copy-failed')).toBeNull();
+        expect(q('bp-copy')?.hasAttribute('disabled')).toBe(false);
+        expect(q('bp-copy')?.className).toContain('disabled:bg-slate-200');
+        await click('bp-copy');
+        expect(writeText).toHaveBeenCalledTimes(2);
+      });
+    }
+  }
+
+  it('圖片寫入中 → 回到打包中 → 新打包：寫入結束前主按鈕停用', async () => {
+    await toImageStep();
+    autoOk = false;
+    await click('bp-copy');
+    show({ state: 'packing' });
+    show({ state: 'ready', shot: undefined });
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(true);
+    await settle(images[0], true);
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('圖片寫入中：主按鈕與「重新複製文字」停用、文字不變；焦點留在抽屜、Esc 有效，結束後回到主按鈕', async () => {
+    const onClose = vi.fn();
+    await toImageStep({ onClose });
+    autoOk = false;
+    act(() => q('bp-copy')?.focus());
+    await click('bp-copy');
+    expect(copyButtonText()).toBe(NEXT);
+    for (const id of ['bp-copy', 'bp-copy-text-again']) {
+      expect(q(id)?.hasAttribute('disabled')).toBe(true);
+      expect(q(id)?.className).toContain('disabled:cursor-wait');
+      expect(q(id)?.className).not.toContain('disabled:opacity');
+    }
+    const active = root.shadowRoot.activeElement;
+    expect(active).toBe(q('bp-state'));
+    act(() => {
+      active?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await settle(images[0], true);
+    expect(copyButtonText()).toBe(SHOT_COPIED);
+    expect(root.shadowRoot.activeElement).toBe(q('bp-copy'));
+  });
+
+  it('換 packKey：開分頁的處理中與失敗狀態一併重設，舊結果丟棄', async () => {
+    insecure();
+    const results: ((ok: boolean) => void)[] = [];
+    const onOpenInTab = vi.fn(() => new Promise<boolean>((resolve) => results.push(resolve)));
+    await toImageStep({ onOpenInTab });
+    await click('bp-copy');
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(true);
+    show({ packKey: 'p2' });
+    expect(copyButtonText()).toBe(COPY);
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(false);
+    await act(async () => {
+      results[0]!(false);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await click('bp-copy');
+    await wait(2000);
+    expect(copyButtonText()).toBe(IN_TAB);
+    expect(q('bp-open-tab-error')).toBeNull();
+  });
+
+  it('移除、復原、換一張圖、解碼失敗：都回到「複製給 AI」', async () => {
+    const changes: Shot[] = [
+      { ...SHOT, status: 'removed' },
+      { ...SHOT, id: 'b' },
+      { ...SHOT, status: 'failed', dataUrl: undefined },
+    ];
+    for (const next of changes) {
+      await toImageStep();
+      show({ shot: next });
+      expect(copyButtonText()).toBe(COPY);
+    }
+    // 沒有圖時複製文字，2 秒內復原：從頭開始
+    show({ shot: { ...SHOT, status: 'removed' } });
+    await click('bp-copy');
+    show({ shot: SHOT });
+    expect(copyButtonText()).toBe(COPY);
+    await wait(5000);
+    expect(copyButtonText()).toBe(COPY);
+  });
+
+  it('initialCopyStep：掛載後就是第二步，重新渲染不跳回；改備註才回第一步；沒有圖時忽略', async () => {
+    show({ shot: SHOT, initialCopyStep: 'image' });
+    expect(copyButtonText()).toBe(NEXT);
+    show({ payload: makePayload() });
+    await wait(5000);
+    expect(copyButtonText()).toBe(NEXT);
+    await click('bp-copy');
+    expect(writeImage).toHaveBeenCalledTimes(1);
+    expect(writeText).not.toHaveBeenCalled();
+    show({ markdown: `${MARKDOWN}\nnote` });
+    expect(copyButtonText()).toBe(COPY);
+
+    act(() => root.render(null));
+    current = {};
+    show({ shot: { ...SHOT, status: 'failed' }, initialCopyStep: 'image' });
+    expect(copyButtonText()).toBe(COPY);
+  });
+
+  it('0 個事件：有圖可複製，沒有圖停用', async () => {
+    const payload = makePayload({ events: [] });
+    show({ payload, shot: { ...SHOT, status: 'failed' } });
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(true);
+    show({ shot: SHOT });
+    expect(q('bp-copy')?.hasAttribute('disabled')).toBe(false);
+    await click('bp-copy');
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(copyButtonText()).toBe(TEXT_COPIED);
+  });
+
+  it('卸載後（第 16 列）：清掉計時器，遲到的圖片結果不再開計時器', async () => {
+    await toImageStep();
+    autoOk = false;
+    await click('bp-copy');
+    act(() => root.render(null));
+    expect(vi.getTimerCount()).toBe(0);
+    await settle(images[0], true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    autoOk = true;
+    show({});
+    await click('bp-copy');
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    act(() => root.render(null));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('沒有可用的圖：按鈕區的標記與 v1.0 逐字相同，2 秒後回到「複製給 AI」', async () => {
+    const button = (color: string) =>
+      `w-full h-10 px-4 rounded-md flex items-center justify-center gap-2 text-[14px] leading-[20px] font-semibold text-white transition-colors duration-150 ${color} disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2`;
+    const cases: (Shot | undefined)[] = [
+      undefined,
+      { ...SHOT, status: 'failed' },
+      { ...SHOT, status: 'otherSite' },
+      { ...SHOT, status: 'removed' },
+      { ...SHOT, dataUrl: undefined },
+    ];
+    for (const shot of cases) {
+      show({ shot });
+      expect(q('bp-copy')?.className).toBe(
+        button('bg-blue-600 hover:bg-blue-700 active:bg-blue-800'),
+      );
+      expect(helpText()).toBe('Paste into Claude Code, Cursor, or Windsurf');
+      expect(q('bp-copy')?.nextElementSibling?.className).toBe(
+        'mt-1.5 text-center text-[13px] leading-[18px] text-slate-600 truncate',
+      );
+      await click('bp-copy');
+      expect(copyButtonText()).toBe('Copied — paste into Claude Code, Cursor, or Windsurf');
+      expect(q('bp-copy')?.className).toBe(button('bg-emerald-700'));
+      expect(q('bp-copy')?.nextElementSibling?.nextElementSibling).toBeNull();
+      await wait(1999);
+      expect(copyButtonText()).toContain('Copied');
+      await wait(1);
+      expect(copyButtonText()).toBe(COPY);
+    }
+    expect(writeImage).not.toHaveBeenCalled();
+  });
+
+  it('沒有圖：複製不上鎖（連點寫兩次），1900ms 再按且寫入較久時照舊在 2 秒回復', async () => {
+    show({});
+    act(() => {
+      q('bp-copy')?.click();
+      q('bp-copy')?.click();
+    });
+    await wait(0);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    await wait(1900);
+    autoOk = false;
+    await click('bp-copy');
+    await wait(100);
+    expect(copyButtonText()).toBe(COPY);
+    await settle(texts[0], true);
+    expect(copyButtonText()).toContain('Copied');
+  });
+
+  describe('T086：說明列與 shotCopied', () => {
+    const SHOT_NEXT =
+      'Paste the text into your AI tool, then come back to copy the screenshot·Copy text again';
+    const PASTE_SHOT = 'Now paste the screenshot into your AI tool·Copy text again';
+    const REMINDER =
+      'The screenshot may still be on your clipboard. Copy something else to replace it.';
+    const PLAIN = 'Paste into Claude Code, Cursor, or Windsurf';
+    const REMOVED: Shot = { ...SHOT, status: 'removed' };
+    const helpClass = () => q('bp-copy')?.nextElementSibling?.className ?? '';
+
+    it('圖片複製成功：說明改為貼截圖，2 秒後不消失；重新複製文字後恢復', async () => {
+      await toImageStep();
+      expect(helpText()).toBe(SHOT_NEXT);
+      await click('bp-copy');
+      expect(helpText()).toBe(PASTE_SHOT);
+      await wait(3000);
+      expect(copyButtonText()).toBe(NEXT);
+      expect(helpText()).toBe(PASTE_SHOT);
+      await click('bp-copy-text-again');
+      expect(helpText()).toBe(SHOT_NEXT);
+    });
+
+    it('再複製一次圖片失敗：提示框優先', async () => {
+      await toImageStep();
+      await click('bp-copy');
+      autoOk = false;
+      await click('bp-copy');
+      await settle(images[0], false);
+      expect(q('bp-shot-copy-failed')).not.toBeNull();
+      expect(q('bp-state')?.textContent).not.toContain('Now paste the screenshot');
+    });
+
+    it('複製後移除：出現提醒（status、不截斷）；文字失敗仍在，文字成功才消失且說明列高度不變', async () => {
+      await toImageStep();
+      await click('bp-copy');
+      show({ shot: REMOVED });
+      expect(helpText()).toBe(REMINDER);
+      expect(q('bp-shot-clipboard-note')?.getAttribute('role')).toBe('status');
+      expect(helpClass()).not.toContain('truncate');
+      expect(helpClass()).toContain('min-h-[36px]');
+      await wait(5000);
+      autoOk = false;
+      await click('bp-copy');
+      await settle(texts[0], false);
+      expect(helpText()).toBe(REMINDER);
+      await click('bp-copy');
+      await settle(texts[1], true);
+      expect(helpText()).toBe(PLAIN);
+      expect(helpClass()).toContain('min-h-[36px]');
+    });
+
+    it('複製後移除再復原：回第一步的說明；再移除仍有提醒', async () => {
+      await toImageStep();
+      await click('bp-copy');
+      show({ shot: REMOVED });
+      show({ shot: SHOT });
+      expect(helpText()).toBe('Copy text first, then copy the screenshot');
+      show({ shot: REMOVED });
+      expect(helpText()).toBe(REMINDER);
+    });
+
+    for (const ok of [true, false]) {
+      it(`圖片寫入途中移除：寫入${ok ? '成功後出現' : '失敗則不出現'}提醒，期間先留好高度`, async () => {
+        await toImageStep();
+        autoOk = false;
+        await click('bp-copy');
+        show({ shot: REMOVED });
+        expect(helpText()).toBe(PLAIN);
+        expect(helpClass()).toContain('min-h-[36px]');
+        await settle(images[0], ok);
+        expect(helpText()).toBe(ok ? REMINDER : PLAIN);
+        expect(helpClass()).toContain('min-h-[36px]');
+      });
+    }
+
+    it('換成沒有圖的新打包：提醒消失、說明列回到 v1.0；舊打包遲到的成功不會讓它出現', async () => {
+      await toImageStep();
+      await click('bp-copy');
+      autoOk = false;
+      await click('bp-copy');
+      show({ shot: REMOVED });
+      expect(helpText()).toBe(REMINDER);
+      show({ packKey: 'p2', shot: undefined });
+      for (const done of [false, true]) {
+        if (done) await settle(images[0], true);
+        expect(helpText()).toBe(PLAIN);
+        expect(helpClass()).toBe(
+          'mt-1.5 text-center text-[13px] leading-[18px] text-slate-600 truncate',
+        );
+      }
+    });
+  });
+
+  it('新字串 en 與 zh_TW 都有', () => {
+    const keys = [
+      'drawerTextCopied',
+      'drawerCopyShot',
+      'drawerCopyShotInTab',
+      'drawerShotCopied',
+      'drawerCopyHelperTextFirst',
+      'drawerCopyHelperShotNext',
+      'drawerCopyHelperPasteShot',
+      'drawerShotMayRemain',
+      'drawerCopyTextAgain',
+      'drawerShotCopyFailed',
+      'drawerShotOpenTabFailed',
+    ] as const;
+    for (const key of keys) {
+      expect(enDrawer[key].message).toBeTruthy();
+      expect(zhDrawer[key].message).toBeTruthy();
+    }
+  });
+});

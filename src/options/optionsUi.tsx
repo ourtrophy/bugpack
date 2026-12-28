@@ -1,6 +1,7 @@
 // 設定頁共用的小元件與常數（T045 從 DomainSection.tsx 逐字搬出，解 settingsState ↔ DomainSection 循環匯入）
 // 規則（architecture 第 16 節）：本檔不得匯入任何 *Section.tsx，也不匯入 settingsState.tsx
 // 樣式依據 R003 第 4.5 節（原創幾何 SVG）與 R006；搬移時不改 class、props、行為
+import type { Ref } from 'preact';
 
 /** 焦點環（同抽屜）；settingsState.tsx 與 DomainSection.tsx 也用這一份 */
 export const FOCUS_RING =
@@ -49,27 +50,36 @@ export function WarnIcon({ class: cls, size = 16 }: { class: string; size?: numb
   );
 }
 
-/** 開關（網域表格與遮蔽區的 redactPii 共用）：給 label 用 aria-label，給 labelledBy 用 aria-labelledby */
+/**
+ * 開關（網域表格、遮蔽區的 redactPii、輸出區的截圖共用）：給 label 用 aria-label，給 labelledBy 用 aria-labelledby
+ * T081：describedBy（說明文字 id）、buttonRef（要移焦點時用）都是選用
+ */
 export function Toggle({
   checked,
   label,
   labelledBy,
+  describedBy,
+  buttonRef,
   testId = 'options-domain-toggle',
   onChange,
 }: {
   checked: boolean;
   label?: string;
   labelledBy?: string;
+  describedBy?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
   testId?: string;
   onChange: (next: boolean) => void;
 }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
       aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
       data-testid={testId}
       onClick={() => onChange(!checked)}
       class={`relative inline-flex items-center shrink-0 w-9 h-5 rounded-full border transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${FOCUS_RING} ${

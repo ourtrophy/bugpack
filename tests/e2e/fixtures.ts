@@ -1,7 +1,7 @@
 // E2E 共用 fixtures：headless Chromium（channel 'chromium'）以 launchPersistentContext 載入 dist-e2e/
 // - --host-resolver-rules 把 *.test 指回本機，讓 app.test 當「非白名單網站」
 // - 瀏覽器級快捷鍵按不到，改經 SW 的 self.__bugpackTest 呼叫同一個處理函式
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -56,18 +56,21 @@ export function toPosixLocale(lang: string): string {
  * - Linux：Chromium 不看 `--lang`，改讀 LANGUAGE／LC_ALL／LANG 環境變數（`@@ui_locale` 的來源），
  *   所以額外傳 env。Playwright 的 `env` 一傳就整組取代 process.env，必須先展開 process.env 再覆寫。
  *   lang = 'en' 也照設，確保系統語系為中文的 Linux 上預設 en 的 E2E 仍拿到英文。
+ *
+ * extPath 預設載入 dist-e2e/；要拍得到圖的測試改傳 makeAllUrlsExtension() 的副本路徑。
  */
 export function launchWithExtension(
   userDataDir: string,
   lang: string = 'en',
+  extPath: string = extensionPath,
 ): Promise<BrowserContext> {
   const posix = toPosixLocale(lang);
   return chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
     headless: true,
     args: [
-      `--disable-extensions-except=${extensionPath}`,
-      `--load-extension=${extensionPath}`,
+      `--disable-extensions-except=${extPath}`,
+      `--load-extension=${extPath}`,
       '--host-resolver-rules=MAP *.test 127.0.0.1',
       `--lang=${lang}`,
     ],
@@ -83,6 +86,29 @@ export function launchWithExtension(
         }
       : {}),
   });
+}
+
+/** 測試專用的擴充功能副本：path 傳給 launchWithExtension，用完（瀏覽器關閉後）呼叫 remove() */
+export interface ExtensionCopy {
+  path: string;
+  remove(): void;
+}
+
+/**
+ * 把 dist-e2e/ 複製到系統暫存資料夾，副本的 host_permissions 加上 <all_urls>。
+ * captureVisibleTab 只認 activeTab 或 <all_urls>，一般 E2E 拍不到圖；需要有圖的測試用這份副本。
+ * 只改副本，不動 dist-e2e/ 本身，也不出貨。
+ */
+export function makeAllUrlsExtension(): ExtensionCopy {
+  const path = mkdtempSync(join(tmpdir(), 'bugpack-e2e-allurls-'));
+  cpSync(extensionPath, path, { recursive: true });
+  const manifestPath = join(path, 'manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    host_permissions: string[];
+  };
+  manifest.host_permissions.push('<all_urls>');
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  return { path, remove: () => removeUserDataDir(path) };
 }
 
 export async function getServiceWorker(context: BrowserContext): Promise<Worker> {

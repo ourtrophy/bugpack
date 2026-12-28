@@ -49,6 +49,19 @@
   "welcomeActionManual": {
     "message": "Record manually on any site"
   },
+  "welcomeStep3Shot": {
+    "message": "Capturing also screenshots the visible area (turn off in Settings). $privacy$ Copy and paste the text first, then come back to copy the screenshot.",
+    "placeholders": {
+      "privacy": {
+        "content": "$1",
+        "example": "Images aren't auto-redacted."
+      }
+    }
+  },
+  "welcomeStep3ShotPrivacy": {
+    "message": "Images aren't auto-redacted.",
+    "description": "Shown emphasized inside welcomeStep3Shot"
+  },
   "welcomeShortcutUnset": {
     "message": "Not set"
   },

@@ -14,6 +14,7 @@ import {
   discardPending,
   getNavigationPending,
   hasUnretrievedNavigation,
+  isOpeningPending,
   openPending,
 } from './pendingPack.ts';
 import { whenIdle } from './scriptRegistry.ts';
@@ -48,11 +49,22 @@ export async function captureTab(tabId: number): Promise<void> {
  * 開不成（剛好過期）或沒有待取回的 → 照常開始／停止錄製
  */
 export async function onManualShortcut(tabId: number): Promise<void> {
+  // 取回要等補拍，期間打包已標記取回：連按算同一次取回，不可變成開始錄製。
+  // 要在第一個 await 之前判斷，否則等待期間取回剛好結束就看不出來
+  if (isOpeningPending(tabId)) {
+    await openPending(tabId);
+    return;
+  }
   if (await isManualRecording(tabId)) {
     await toggleManual(tabId);
     return;
   }
   if ((await hasUnretrievedNavigation(tabId)) && (await openPending(tabId))) return;
+  // 上面等待期間才開始的取回：打包剛被標記取回，所以查不到，一樣併入同一次
+  if (isOpeningPending(tabId)) {
+    await openPending(tabId);
+    return;
+  }
   await toggleManual(tabId);
 }
 

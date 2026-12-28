@@ -313,6 +313,220 @@ describe('讀取打包', () => {
   });
 });
 
+describe('T080：帶截圖', () => {
+  const DATA_URL = 'data:image/jpeg;base64,AAAA';
+  const stored = new Map<string, unknown>();
+  const q = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const flush = async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  };
+  const click = async (id: string) => {
+    act(() => q(id)!.click());
+    await flush();
+  };
+  const status = () => q('bp-shot')?.dataset.status;
+  const storedShot = () => stored.get('shot:p1') as Record<string, unknown> | undefined;
+
+  function seed(meta: Partial<PendingPack['meta']> = {}, shot: object | null = {}) {
+    stored.set('pending:p1', {
+      packId: 'p1',
+      tabId: 1,
+      kind: 'navigation',
+      createdAt: Date.now(),
+      events: [{ id: 'c1', type: 'click', timestamp: 1, selector: 'button', text: 'Go' }],
+      meta: {
+        url: 'http://app.test/before',
+        viewport: '1280x720',
+        userAgent: 'ua',
+        lateInjection: true,
+        startedAt: 1_000,
+        endedAt: 16_000,
+        dropped: { quota: 0, expired: 0 },
+        ...meta,
+      },
+    });
+    if (!shot) return;
+    stored.set('shot:p1', {
+      packId: 'p1',
+      createdAt: 5,
+      status: 'ok',
+      kind: 'afterNavigation',
+      dataUrl: DATA_URL,
+      ...shot,
+    });
+  }
+
+  /** 開預覽頁；重新整理＝再呼叫一次 */
+  async function openApp() {
+    render(null, host);
+    act(() => render(<PreviewApp packId="p1" />, host));
+    await flush();
+  }
+
+  async function markdown(): Promise<string> {
+    await click('bp-fulltext');
+    const text = q('bp-pre')?.textContent ?? '';
+    await click('bp-back');
+    return text;
+  }
+
+  beforeEach(() => {
+    stored.clear();
+    vi.stubGlobal('chrome', {
+      runtime: { sendMessage: async () => ({ ok: true }) },
+      storage: {
+        session: {
+          get: async (key: string | null) => {
+            if (key === null) return Object.fromEntries(stored);
+            return stored.has(key) ? { [key]: stored.get(key) } : {};
+          },
+          set: async (items: Record<string, unknown>) => {
+            for (const [key, value] of Object.entries(items)) stored.set(key, value);
+          },
+          remove: async (key: string) => void stored.delete(key),
+          setAccessLevel: async () => {},
+        },
+        local: { get: async () => ({}) },
+      },
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 80, height: 60, close: () => {} }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => ({ fillRect: vi.fn(), strokeRect: vi.fn(), drawImage: vi.fn() }) as unknown as never,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('換頁後的圖：標題與 Markdown 都註明是換頁後', async () => {
+    seed();
+    await openApp();
+    expect(status()).toBe('ok');
+    expect(q('bp-shot')?.textContent).toContain('drawerShotTitleAfterNavigation');
+    expect(await markdown()).toMatch(/\*\*Screenshot\*\*.*after navigation/);
+    expect(q('bp-copy')?.textContent).toBe('drawerCopy');
+  });
+
+  it('抽屜帶來的圖：Markdown 是擷取當下；copyStep 讓按鈕從第二步開始', async () => {
+    seed({ copyStep: 'image' }, { kind: 'capture' });
+    await openApp();
+    expect(await markdown()).toMatch(/\*\*Screenshot\*\*.*at capture time/);
+    expect(q('bp-copy')?.textContent).toBe('drawerCopyShot');
+  });
+
+  it('沒有截圖紀錄：沒有截圖列，Markdown 沒有截圖說明；copyStep 忽略', async () => {
+    seed({ copyStep: 'image' }, null);
+    await openApp();
+    expect(q('bp-shot')).toBeNull();
+    expect(await markdown()).not.toContain('Screenshot');
+    expect(q('bp-copy')?.textContent).toBe('drawerCopy');
+  });
+
+  it('移除：storage 馬上沒有圖；改備註仍沒有截圖說明；沒重新整理可以復原並存回', async () => {
+    seed();
+    await openApp();
+    await click('bp-shot-remove');
+    expect(status()).toBe('removed');
+    expect(storedShot()).toEqual({
+      packId: 'p1',
+      createdAt: 5,
+      status: 'removed',
+      kind: 'afterNavigation',
+    });
+    expect(await markdown()).not.toContain('Screenshot');
+
+    const note = q('bp-note') as HTMLInputElement;
+    act(() => {
+      note.value = 'some note';
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const noted = await markdown();
+    expect(noted).toContain('some note');
+    expect(noted).not.toContain('Screenshot');
+
+    await click('bp-shot-restore');
+    expect(status()).toBe('ok');
+    expect(storedShot()).toMatchObject({ status: 'ok', dataUrl: DATA_URL });
+    expect(await markdown()).toContain('**Screenshot**');
+  });
+
+  it('移除後重新整理：圖不再出現，也沒有按了沒用的復原', async () => {
+    seed();
+    await openApp();
+    await click('bp-shot-remove');
+    await openApp();
+    expect(q('bp-copy')).not.toBeNull();
+    expect(q('bp-shot')).toBeNull();
+    expect(q('bp-shot-restore')).toBeNull();
+  });
+
+  it('解碼失敗：Markdown 沒有截圖說明、storage 不再有圖、按鈕回到第一步', async () => {
+    let finishDecode!: () => void;
+    vi.stubGlobal(
+      'createImageBitmap',
+      () => new Promise((_resolve, reject) => (finishDecode = () => reject(new Error('bad')))),
+    );
+    seed({ copyStep: 'image' });
+    await openApp();
+    expect(q('bp-copy')?.textContent).toBe('drawerCopyShot');
+    finishDecode();
+    await flush();
+    expect(status()).toBe('failed');
+    expect(storedShot()).toEqual({
+      packId: 'p1',
+      createdAt: 5,
+      status: 'failed',
+      kind: 'afterNavigation',
+    });
+    expect(await markdown()).not.toContain('Screenshot');
+    expect(q('bp-copy')?.textContent).toBe('drawerCopy');
+  });
+
+  it('過期的打包：連同截圖一起清掉', async () => {
+    seed();
+    (stored.get('pending:p1') as PendingPack).createdAt = Date.now() - PENDING_TTL_MS;
+    await openApp();
+    expect(q('preview-empty')).not.toBeNull();
+    expect(stored.size).toBe(0);
+  });
+
+  it('Esc：檢視層與確認態都開著時先關檢視層，長按不接著取消確認，再按一次才取消', async () => {
+    seed();
+    await openApp();
+    const banner = () => q('preview-banner')?.dataset.confirming;
+    const escape = (repeat = false) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => void document.body.dispatchEvent(event));
+      return event;
+    };
+    act(() => q('preview-discard')!.click());
+    act(() => q('bp-shot-thumb')!.click());
+    expect(q('bp-shot-viewer')).not.toBeNull();
+
+    const bubbled = vi.fn();
+    document.body.addEventListener('keydown', bubbled);
+    expect(escape().defaultPrevented).toBe(true);
+    expect(bubbled).not.toHaveBeenCalled();
+    expect(q('bp-shot-viewer')).toBeNull();
+    expect(banner()).toBe('true');
+    escape(true);
+    expect(banner()).toBe('true');
+    escape();
+    expect(banner()).toBeUndefined();
+    document.body.removeEventListener('keydown', bubbled);
+  });
+});
+
 describe('T029：丟掉走 SW（discardPack）與空狀態分兩種', () => {
   const stored = new Map<string, unknown>();
   const navPack: PendingPack = {

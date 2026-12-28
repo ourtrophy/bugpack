@@ -3,6 +3,7 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { copyText, type CopyResult } from '../content/ui/clipboard.ts';
+import { IconImage } from '../content/ui/icons.tsx';
 import { t } from '../shared/i18n.ts';
 import { PRIVACY_URL } from '../shared/links.ts';
 
@@ -58,7 +59,7 @@ export function WelcomePage({ deps = defaultDeps }: { deps?: WelcomeDeps }) {
   }, [deps]);
 
   return (
-    <main class="mx-auto w-full max-w-[768px] px-4 sm:px-6 py-7">
+    <main class="mx-auto w-full max-w-[768px] px-4 sm:px-6 py-5">
       <header class="pb-4 border-b border-slate-200">
         <div class="flex items-center gap-2.5">
           <LogoMark />
@@ -69,7 +70,7 @@ export function WelcomePage({ deps = defaultDeps }: { deps?: WelcomeDeps }) {
         <p class="mt-1.5 text-[14px] leading-[20px] text-slate-600">{t('welcomeSubtitle')}</p>
       </header>
 
-      <ol class="mt-5 space-y-3">
+      <ol class="mt-4 space-y-2.5">
         <li
           class="rounded-lg border border-slate-200 bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
           data-testid="welcome-step-1"
@@ -134,10 +135,11 @@ export function WelcomePage({ deps = defaultDeps }: { deps?: WelcomeDeps }) {
         >
           <StepTitle n={3}>{t('welcomeStep3Title')}</StepTitle>
           <ShortcutRows shortcuts={shortcuts} deps={deps} />
+          <ShotNote />
         </li>
       </ol>
 
-      <footer class="mt-5 pt-4 border-t border-slate-200">
+      <footer class="mt-4 pt-3 border-t border-slate-200">
         <div class="flex flex-wrap items-center justify-between gap-2 text-[13px] leading-[18px]">
           <span class="text-slate-600">{t('welcomeOptionsHint')}</span>
           <button
@@ -290,6 +292,25 @@ function ShortcutRows({ shortcuts, deps }: { shortcuts: ShortcutMap; deps: Welco
       </div>
       {anyUnset && <UnsetNotice deps={deps} />}
     </>
+  );
+}
+
+/** 第 3 步的截圖說明（R031）：「圖片不會自動遮蔽」以強調樣式夾在句中 */
+function ShotNote() {
+  const mark = '\u0001';
+  const [before, after] = t('welcomeStep3Shot', mark).split(mark);
+  return (
+    <p
+      class="mt-2.5 sm:pl-9 flex items-start gap-1.5 text-[13px] leading-[18px] text-slate-600"
+      data-testid="welcome-step3-shot"
+    >
+      <IconImage className="mt-[1px] shrink-0 text-slate-500" />
+      <span class="min-w-0">
+        {before}
+        <strong class="font-medium text-amber-800">{t('welcomeStep3ShotPrivacy')}</strong>
+        {after}
+      </span>
+    </p>
   );
 }
 

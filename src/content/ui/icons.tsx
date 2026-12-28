@@ -55,3 +55,57 @@ export function IconAlert({ size = 16, className }: { size?: number; className?:
     </svg>
   );
 }
+
+/** 14×14 外開新分頁圖示（沿用設定頁 ExternalIcon 的幾何路徑，R012 第 3.1 節）；抽屜與截圖列共用 */
+export function IconExternal({ className }: { className?: string }) {
+  return (
+    <svg {...ICON_BASE} width={14} height={14} class={className}>
+      <path d="M6.5 3.5H4a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5" />
+      <path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5" />
+    </svg>
+  );
+}
+
+/** 12×12 放大（對角展開），疊在縮圖右下角（R030 T077 第 3 節） */
+export function IconZoomIn() {
+  return (
+    <svg {...ICON_BASE} width={12} height={12} viewBox="0 0 12 12" stroke-width={1.4}>
+      <path d="M7.5 2H10v2.5M4.5 10H2V7.5M10 2L6.8 5.2M2 10l3.2-3.2" />
+    </svg>
+  );
+}
+
+/** 16×16 圖片（第二步「再複製截圖」，R030 T078 第 3 節） */
+export function IconImage({ className }: { className?: string }) {
+  return (
+    <svg {...ICON_BASE} class={className}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <circle cx="5.5" cy="6" r="1" fill="currentColor" stroke="none" />
+      <path d="M2.5 11.5L6 8l2.5 2.5L10.5 8.5l3 3" />
+    </svg>
+  );
+}
+
+/** 16×16 沒有圖片 */
+export function IconImageOff({ className }: { className?: string }) {
+  return (
+    <svg {...ICON_BASE} class={className}>
+      <path d="M2 2l12 12" />
+      <path d="M5.2 2.5h7.3A1.5 1.5 0 0 1 14 4v6.8" />
+      <path d="M10.8 13.5H3.5A1.5 1.5 0 0 1 2 12V5.2" />
+      <path d="M2.5 11.5L5.5 8.5l1.5 1.5" />
+    </svg>
+  );
+}
+
+/** 14×14 垃圾桶（檢視層的「移除」） */
+export function IconTrash() {
+  return (
+    <svg {...ICON_BASE} width={14} height={14} class="shrink-0">
+      <path d="M2.5 4.5h11" />
+      <path d="M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5" />
+      <path d="M4 4.5l.7 8.5a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9l.7-8.5" />
+      <path d="M6.75 7.5v3.5M9.25 7.5v3.5" />
+    </svg>
+  );
+}

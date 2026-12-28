@@ -49,6 +49,19 @@
   "welcomeActionManual": {
     "message": "在任何網站手動錄製"
   },
+  "welcomeStep3Shot": {
+    "message": "擷取時會拍下畫面可見範圍（可在設定關閉），$privacy$；先複製文字並貼上，再回來複製截圖。",
+    "placeholders": {
+      "privacy": {
+        "content": "$1",
+        "example": "圖片不會自動遮蔽"
+      }
+    }
+  },
+  "welcomeStep3ShotPrivacy": {
+    "message": "圖片不會自動遮蔽",
+    "description": "在 welcomeStep3Shot 句中以強調樣式顯示"
+  },
   "welcomeShortcutUnset": {
     "message": "未設定"
   },

@@ -664,3 +664,37 @@ describe('T060：body 輸出預算的 Markdown 與 T059 審查遺留', () => {
     ]);
   });
 });
+
+describe('截圖說明行（T076）', () => {
+  const LINES = {
+    capture:
+      '- **Screenshot**: I may paste one in a separate message (visible area at capture time).',
+    afterNavigation:
+      '- **Screenshot**: I may paste one in a separate message (visible area after navigation, not the recorded page).',
+  } as const;
+
+  for (const kind of ['capture', 'afterNavigation'] as const) {
+    it(`${kind}：只多一行，接在 User Note 之後，不含 attached`, () => {
+      const payload = { ...fullPayload(), userNote: 'blank page' };
+      const before = formatMarkdown(payload).split('\n');
+      const after = formatMarkdown(payload, { screenshot: kind }).split('\n');
+      const at = after.indexOf(LINES[kind]);
+      expect(after[at - 1]).toBe('- **User Note**: blank page');
+      expect(after[at + 1]).toMatch(/^- \*\*Security\*\*: /);
+      expect(after.filter((_line, i) => i !== at)).toEqual(before);
+      expect(after.join('\n')).not.toMatch(/attached/i);
+    });
+
+    it(`${kind}：沒有 User Note 時接在 Mode 行之後`, () => {
+      const lines = formatMarkdown(basePayload([]), { screenshot: kind }).split('\n');
+      expect(lines[lines.indexOf(LINES[kind]) - 1]).toMatch(/^- \*\*Mode\*\*: /);
+    });
+  }
+
+  it('沒帶 screenshot（含空物件、undefined）時輸出逐字相同', () => {
+    const plain = formatMarkdown(fullPayload());
+    expect(plain).not.toContain('Screenshot');
+    expect(formatMarkdown(fullPayload(), {})).toBe(plain);
+    expect(formatMarkdown(fullPayload(), { screenshot: undefined })).toBe(plain);
+  });
+});

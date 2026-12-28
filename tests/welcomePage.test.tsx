@@ -149,6 +149,29 @@ describe('第 3 步快捷鍵', () => {
   });
 });
 
+describe('T082 第 3 步截圖說明', () => {
+  it.each([
+    [
+      'en',
+      "Capturing also screenshots the visible area (turn off in Settings). Images aren't auto-redacted. Copy and paste the text first, then come back to copy the screenshot.",
+      "Images aren't auto-redacted.",
+    ],
+    [
+      'zh_TW',
+      '擷取時會拍下畫面可見範圍（可在設定關閉），圖片不會自動遮蔽；先複製文字並貼上，再回來複製截圖。',
+      '圖片不會自動遮蔽',
+    ],
+  ] as const)('%s：整句完整、隱私短句有強調，位在第 3 步內', async (locale, sentence, privacy) => {
+    restoreI18n();
+    restoreI18n = installI18nShim(locale);
+    await mount(makeDeps(null));
+    const note = q('welcome-step3-shot');
+    expect(note?.textContent).toBe(sentence);
+    expect(note?.querySelector('strong')?.textContent).toBe(privacy);
+    expect(q('welcome-step-3')?.contains(note)).toBe(true);
+  });
+});
+
 describe('splitAutoHostsText（T063）', () => {
   it('全形括號配全形：切出一段括號說明', () => {
     expect(splitAutoHostsText('a（說明）b')).toEqual(['a', '（說明）', 'b']);

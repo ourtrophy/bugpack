@@ -3,12 +3,30 @@
 // 安全：所有內容都以文字節點渲染（不用 innerHTML），宿主頁的字串原樣顯示
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { BugPackPayload, PromptPreset, TimelineEvent } from '../../types/index.ts';
+import type {
+  BugPackPayload,
+  PromptPreset,
+  ScreenshotKind,
+  ShotStatus,
+  TimelineEvent,
+} from '../../types/index.ts';
 import type { RedactionKind } from '../../core/redactionRules.ts';
 import { splitRedactionTags } from '../../core/redactionSpans.ts';
 import { t } from '../../shared/i18n.ts';
-import { copyText, downloadMarkdown } from './clipboard.ts';
-import { ICON_BASE, IconAlert, IconClose } from './icons.tsx';
+import { canCopyImage, copyImage, copyText, downloadMarkdown } from './clipboard.ts';
+import {
+  copyTimeout,
+  finishCopyOp,
+  initCopyState,
+  resetForPacking,
+  startCopyOp,
+  syncCopyContext,
+  type CopyState,
+  type CopyStep,
+} from './copyStep.ts';
+import { ICON_BASE, IconAlert, IconClose, IconExternal, IconImage } from './icons.tsx';
+import { FOCUS_RING, SECONDARY_BUTTON } from './sharedClasses.tsx';
+import { ShotRow, ShotViewer, useShotPanel } from './ShotPanel.tsx';
 
 /** 「打包中」超過這個時間才顯示，避免一閃而過 */
 export const PACKING_DELAY_MS = 300;
@@ -34,14 +52,35 @@ export interface DrawerProps {
   onNoteChange: (note: string) => void;
   /**
    * 複製失敗（E3）的「Open in new tab」（T018）：沒傳就不顯示（preview 分頁本身不傳）。
-   * 回傳 Promise 時（T029）：等待期間按鈕暫時停用；結果為 false（存不進去、開不了分頁）就在 E3 盒顯示簡短錯誤
+   * 回傳 Promise 時（T029）：等待期間按鈕暫時停用；結果為 false（存不進去、開不了分頁）就在 E3 盒顯示簡短錯誤。
+   * 複製截圖這一步（T078）會帶 `{ step: 'image' }`，錯誤改顯示在按鈕區；E3 的按鈕不帶參數
    */
-  onOpenInTab?: () => void | Promise<boolean>;
+  onOpenInTab?: (options?: { step?: 'image' }) => void | Promise<boolean>;
+  /**
+   * 每次打包產生的新字串（T078）：改變時複製按鈕回到第一步，舊打包的複製與開分頁結果一律丟棄。
+   * 改備註時不可變。沒傳就只在 state 回到 packing 時重設
+   */
+  packKey?: string;
+  /** 掛載時直接從「再複製截圖」開始（預覽頁用）；沒有可用的圖時忽略 */
+  initialCopyStep?: 'image';
   /** 全文底部「到設定頁加入自訂黑名單」（T018）：沒傳就整列不顯示 */
   onOpenOptions?: () => void;
+  /** 畫面截圖（T077）：沒傳就整列不顯示，畫面與 v1.0 相同。status 由擁有者決定，抽屜不另存 */
+  shot?: { id: string; status: ShotStatus; kind: ScreenshotKind; dataUrl?: string };
+  onShotRemove?: () => void;
+  onShotRestore?: () => void;
+  /** 圖解不開（每個 id 最多呼叫 1 次）：擁有者要把 status 降為 failed */
+  onShotDecodeError?: (id: string) => void;
+  /** 縮圖列下方的首次提示；只在有圖時顯示 */
+  showShotTip?: boolean;
+  /** 首次提示的「在設定關閉」：沒傳就只顯示提示文字 */
+  onOpenShotSettings?: () => void;
+  /**
+   * 由抽屜填入：檢視層開著時關掉它並回 true，外層（keyGuard）就知道 Esc 已被用掉；沒開回 false。
+   * 卸載後為 null
+   */
+  escapeRef?: { current: (() => boolean) | null };
 }
-
-type CopyFeedback = 'idle' | 'copied' | 'failed';
 
 /** 是否為關閉抽屜的按鍵：Esc，且不是輸入法組字中（組字時 Esc 是取消組字） */
 export function isCloseKey(event: KeyboardEvent): boolean {
@@ -59,18 +98,18 @@ function IconShield() {
   );
 }
 
-function IconCopy() {
+function IconCopy({ className }: { className?: string }) {
   return (
-    <svg {...ICON_BASE}>
+    <svg {...ICON_BASE} class={className}>
       <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
       <path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
     </svg>
   );
 }
 
-function IconCheck() {
+function IconCheck({ size = 16, className }: { size?: number; className?: string }) {
   return (
-    <svg {...ICON_BASE} stroke-width={1.75}>
+    <svg {...ICON_BASE} width={size} height={size} stroke-width={1.75} class={className}>
       <path d="M3.5 8.5l3 3 6-6.5" />
     </svg>
   );
@@ -80,16 +119,6 @@ function IconDownload() {
   return (
     <svg {...ICON_BASE}>
       <path d="M8 2.5v8M5 7.5l3 3 3-3M3 13.5h10" />
-    </svg>
-  );
-}
-
-/** 14×14 外開新分頁圖示（沿用設定頁 ExternalIcon 的幾何路徑，R012 第 3.1 節） */
-function IconExternal({ className }: { className?: string }) {
-  return (
-    <svg {...ICON_BASE} width={14} height={14} class={className}>
-      <path d="M6.5 3.5H4a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5" />
-      <path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5" />
     </svg>
   );
 }
@@ -201,6 +230,11 @@ function scrollMarkIntoPre(pre: HTMLElement, mark: HTMLElement): void {
   }
 }
 
+/** 元素所在的樹（shadow root 或 document）目前的焦點元素 */
+function activeIn(node: HTMLElement | null): Element | null {
+  return (node?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement ?? null;
+}
+
 function makeFilename(payload: BugPackPayload | undefined): string {
   const host = payload ? hostOf(payload.url).replace(/[^a-zA-Z0-9.-]+/g, '-') : 'page';
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -209,9 +243,6 @@ function makeFilename(payload: BugPackPayload | undefined): string {
 
 // ---------- 共用樣式 ----------
 
-const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2';
-const SECONDARY_BUTTON = `inline-flex items-center gap-1.5 h-7 px-2.5 rounded border border-slate-300 bg-white text-slate-800 text-[13px] leading-[18px] font-medium hover:bg-slate-100 hover:text-slate-900 active:bg-slate-200 ${FOCUS_RING}`;
 /** E3 紅盒內的備援次按鈕（Download .md、Open in new tab 共用，R012 第 2.2 節） */
 const E3_BUTTON = `inline-flex items-center gap-1.5 h-[34px] px-3 rounded border border-red-300 bg-white text-red-900 text-[13px] leading-[18px] font-medium whitespace-nowrap transition-colors duration-150 hover:bg-red-100 hover:border-red-400 active:bg-red-200 disabled:opacity-60 disabled:cursor-wait ${FOCUS_RING} focus-visible:ring-offset-red-50`;
 const CARD = 'rounded-md border p-3';
@@ -242,22 +273,29 @@ export function Drawer(props: DrawerProps) {
     onNoteChange,
     onOpenInTab,
     onOpenOptions,
+    shot,
+    showShotTip = false,
+    onOpenShotSettings,
+    packKey,
   } = props;
+  const hasImage = shot?.status === 'ok';
+  /** 能複製的圖；沒有就走 v1.0 的單步按鈕 */
+  const imageUrl = hasImage ? shot.dataUrl : undefined;
+  const imageId = shot && imageUrl ? shot.id : null;
 
   const [showPacking, setShowPacking] = useState(false);
   const [fullText, setFullText] = useState(false);
-  const [feedback, setFeedback] = useState<CopyFeedback>('idle');
+  /** 複製按鈕的狀態（轉換規則在 copyStep.ts） */
+  const [copyState, setCopyState] = useState(() =>
+    initCopyState({ packKey, imageId, markdown }, props.initialCopyStep),
+  );
+  /** 移除圖後說明列改留兩行高，直到換新打包；提醒出現或消失時主按鈕才不會跳動（T086） */
+  const helpReserved = useRef<{ packKey: string | undefined } | null>(null);
+  /** 與 copyState 同步的即時值：同一輪事件裡連點兩下，第二下看到的 state 還是舊的 */
+  const copyLive = useRef(copyState);
   const [limitsOpen, setLimitsOpen] = useState(false);
   /** 每次複製失敗 +1，讓重複失敗時也會重新選取全文 */
   const [failCount, setFailCount] = useState(0);
-  /** 「在新分頁開啟」處理中（等 SW 回覆）：按鈕暫時停用，連點不會存出多份 */
-  const [openTabBusy, setOpenTabBusy] = useState(false);
-  /** 「在新分頁開啟」失敗：E3 盒按鈕列下方顯示一行錯誤 */
-  const [openTabFailed, setOpenTabFailed] = useState(false);
-  /** 與 openTabBusy 同步的即時旗標：同一輪事件裡連點兩下，第二下看到的 state 還是舊的 */
-  const openTabPending = useRef(false);
-  /** 換新打包時 +1：上一份打包還沒回來的「在新分頁開啟」結果不再套到新打包上 */
-  const openTabGen = useRef(0);
   const [note, setNote] = useState(payload?.userNote ?? '');
   const [preset, setPreset] = useState<PromptPreset>(payload?.promptPreset ?? 'generic');
   /** 全文導覽目前這處（-1＝尚未定位，計數顯示 0 / N） */
@@ -275,6 +313,51 @@ export function Drawer(props: DrawerProps) {
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** 卸載後 copyText 才回來時，不再 setState */
   const unmounted = useRef(false);
+  const footerRef = useRef<HTMLElement>(null);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
+
+  const applyCopyState = (next: CopyState) => {
+    const previous = copyLive.current;
+    if (next === previous) return;
+    if (next.timerId !== previous.timerId || next.timerOn !== previous.timerOn) {
+      clearTimeout(copiedTimer.current);
+      if (next.timerOn) {
+        copiedTimer.current = setTimeout(
+          () => applyCopyState(copyTimeout(copyLive.current)),
+          COPIED_FEEDBACK_MS,
+        );
+      }
+    }
+    copyLive.current = next;
+    setCopyState(next);
+  };
+
+  // 換打包、換圖、文字改變：在畫面更新前就回到該回的那一步
+  useLayoutEffect(() => {
+    applyCopyState(syncCopyContext(copyLive.current, { packKey, imageId, markdown }));
+  }, [packKey, imageId, markdown]);
+
+  // 有圖時，按鈕區被按的按鈕可能消失或停用（提示框收起、開分頁或寫入圖片中），焦點會掉回宿主頁、Esc 失效：
+  // 改移到主按鈕；主按鈕也停用時先停在抽屜本體，恢復後再移回去
+  const footerHadFocus = !!footerRef.current?.contains(activeIn(footerRef.current));
+  const focusParked = useRef(false);
+  useLayoutEffect(() => {
+    const aside = asideRef.current;
+    const button = copyButtonRef.current;
+    const active = activeIn(aside);
+    const parked = focusParked.current && active === aside;
+    focusParked.current = false;
+    // 沒有截圖列時照 v1.0；E3 的焦點由下面的 effect 移到全文
+    if (!aside || !button || !shot || copyState.step === 'textFailed') return;
+    const lost = footerHadFocus && (!aside.contains(active) || active?.matches(':disabled'));
+    if (!lost && !parked) return;
+    if (button.disabled) {
+      focusParked.current = true;
+      aside.focus({ preventScroll: true });
+    } else {
+      button.focus({ preventScroll: true });
+    }
+  });
 
   // 打包中：超過 PACKING_DELAY_MS 才顯示；回到打包中（重新打包）時重設複製相關狀態
   useEffect(() => {
@@ -282,15 +365,10 @@ export function Drawer(props: DrawerProps) {
       setShowPacking(false);
       return;
     }
-    clearTimeout(copiedTimer.current);
-    setFeedback('idle');
+    // 「在新分頁開啟」也整組重設：處理中的請求屬於上一份打包，新打包的按鈕要馬上能按
+    applyCopyState(resetForPacking(copyLive.current));
     setFullText(false);
     setFailCount(0);
-    // 「在新分頁開啟」也整組重設：處理中的請求屬於上一份打包，新打包的按鈕要馬上能按
-    setOpenTabFailed(false);
-    setOpenTabBusy(false);
-    openTabPending.current = false;
-    openTabGen.current += 1;
     handledFailCount.current = 0;
     const timer = setTimeout(() => setShowPacking(true), PACKING_DELAY_MS);
     return () => clearTimeout(timer);
@@ -362,6 +440,17 @@ export function Drawer(props: DrawerProps) {
     if (pre && mark) scrollMarkIntoPre(pre, mark);
   }, [navTick, activeIndex]);
 
+  // 截圖列與檢視層（T077）；全文模式沒有縮圖列，檢視層也不開
+  const shotPanel = useShotPanel({
+    shot,
+    enabled: state === 'ready' && !fullText,
+    fallbackFocusRef: asideRef,
+    escapeRef: props.escapeRef,
+    onRemove: props.onShotRemove,
+    onRestore: props.onShotRestore,
+    onDecodeError: props.onShotDecodeError,
+  });
+
   const segments = useMemo(() => splitRedactionTags(markdown), [markdown]);
   const tagTotal = (segments.length - 1) / 2;
 
@@ -381,8 +470,11 @@ export function Drawer(props: DrawerProps) {
   const handleKeyDown = (event: KeyboardEvent) => {
     // 沒裝 keyGuard 時的 Esc；裝了 keyGuard 時由 onGuardedKey 轉交（見 keyGuard.ts）
     // page（獨立分頁）：Esc 不關整張分頁，只能按「關閉分頁」
+    if (!isCloseKey(event)) return;
+    // 檢視層開著：這次 Esc 只關檢視層（兩種 variant 都一樣）
+    if (shotPanel.closeViewer()) return;
     if (variant === 'page') return;
-    if (isCloseKey(event)) onClose();
+    onClose();
   };
 
   if (state === 'packing') {
@@ -409,49 +501,85 @@ export function Drawer(props: DrawerProps) {
     counts.consoleErrors === 0 &&
     counts.failedApis === 0 &&
     counts.suspectedBusinessErrors === 0;
-  const isE3 = feedback === 'failed';
-  const canCopy = !isE2 && markdown.length > 0;
+  const { step, openingTab, openTabFailed, writingImage } = copyState;
+  const isE3 = step === 'textFailed';
+  // copying > 0：寫入中的圖屬於這份打包，成功後才會出現提醒（上一份打包的寫入不算）
+  if (imageId === null && (copyState.shotCopied || (writingImage && copyState.copying > 0))) {
+    helpReserved.current = { packKey: copyState.packKey };
+  }
+  const reserveHelp =
+    helpReserved.current !== null && helpReserved.current.packKey === copyState.packKey;
+  // 0 個事件但有圖：開放複製（D003 第 28 項）
+  const canCopy = (!isE2 || imageId !== null) && markdown.length > 0;
+  const atImage = imageId !== null && (step === 'image' || step === 'imageCopied');
+  /** 這裡不能寫圖（http:// 網站）：第二步改成開新分頁去複製；沒有開分頁功能時仍當成複製圖片 */
+  const imageNeedsTab = !canCopyImage() && !!onOpenInTab;
+  // 圖片寫入中、開分頁處理中都不蓋成停用灰
+  const disabledStyle = writingImage
+    ? 'disabled:cursor-wait'
+    : atImage
+      ? 'disabled:opacity-60 disabled:cursor-wait'
+      : 'disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed';
   const dataState = isE3 ? 'e3' : fullText ? 'fulltext' : isE2 ? 'e2' : isE1 ? 'e1' : 'ready';
 
   const handleCopy = async () => {
     if (!canCopy) return;
-    const result = await copyText(markdown);
+    const started = startCopyOp(copyLive.current, 'text');
+    if (!started) return;
+    applyCopyState(started.state);
+    const ok = (await copyText(markdown)) === 'ok';
     if (unmounted.current) return;
-    clearTimeout(copiedTimer.current);
-    if (result === 'ok') {
-      setFeedback('copied');
-      copiedTimer.current = setTimeout(() => setFeedback('idle'), COPIED_FEEDBACK_MS);
-    } else {
-      setFeedback('failed');
+    const next = finishCopyOp(copyLive.current, started.op, ok);
+    // 舊打包的結果
+    if (next === copyLive.current) return;
+    applyCopyState(next);
+    if (!ok) {
       setFailCount((n) => n + 1);
       setFullText(true);
     }
+  };
+
+  const handleCopyImage = async () => {
+    if (!imageUrl) return;
+    const started = startCopyOp(copyLive.current, 'image');
+    if (!started) return;
+    applyCopyState(started.state);
+    // copyImage 必須在點擊的同一個 tick 呼叫，前面不可有 await
+    const ok = (await copyImage(imageUrl)) === 'ok';
+    if (unmounted.current) return;
+    applyCopyState(finishCopyOp(copyLive.current, started.op, ok));
   };
 
   /**
    * 「在新分頁開啟」：處理中再按不重送；重新按就清掉上次的錯誤。
    * 呼叫端回傳 Promise 才有「處理中」與失敗提示；回傳 undefined（不等結果）就維持按了即走
    */
-  const handleOpenInTab = async () => {
-    if (!onOpenInTab || openTabPending.current) return;
-    setOpenTabFailed(false);
-    const result = onOpenInTab();
-    if (!(result instanceof Promise)) return;
-    const gen = openTabGen.current;
-    openTabPending.current = true;
-    setOpenTabBusy(true);
-    let ok = false;
+  const handleOpenInTab = async (target?: 'image') => {
+    if (!onOpenInTab) return;
+    const started = startCopyOp(copyLive.current, 'openTab');
+    if (!started) return;
+    applyCopyState(started.state);
+    let ok = true;
     try {
-      ok = (await result) !== false;
+      const result = target ? onOpenInTab({ step: target }) : onOpenInTab();
+      if (result instanceof Promise) ok = (await result) !== false;
     } catch {
       ok = false;
     }
-    // 等待期間換了新打包：狀態已在重新打包時重設，舊結果直接丟掉
-    if (gen !== openTabGen.current) return;
-    openTabPending.current = false;
     if (unmounted.current) return;
-    setOpenTabBusy(false);
-    if (!ok) setOpenTabFailed(true);
+    applyCopyState(finishCopyOp(copyLive.current, started.op, ok));
+  };
+
+  // 看即時狀態而不是畫面上的：「已複製文字」那 2 秒內再按只能複製文字，不可蓋成圖片
+  const handleMainButton = () => {
+    const live = copyLive.current;
+    if (live.imageId === null || (live.step !== 'image' && live.step !== 'imageCopied')) {
+      void handleCopy();
+    } else if (imageNeedsTab) {
+      void handleOpenInTab('image');
+    } else {
+      void handleCopyImage();
+    }
   };
 
   const subtitle = payload
@@ -469,7 +597,7 @@ export function Drawer(props: DrawerProps) {
       ].join(' · ')
     : undefined;
 
-  return (
+  const drawer = (
     <Shell dataState={dataState} onKeyDown={handleKeyDown} asideRef={asideRef} variant={variant}>
       <Header onClose={onClose} subtitle={subtitle} variant={variant} />
 
@@ -541,10 +669,25 @@ export function Drawer(props: DrawerProps) {
             payload={payload}
             onViewFullText={markdown.length > 0 ? openFullText : undefined}
             buttonRef={fullTextButtonRef}
+            hasImage={hasImage}
           />
+          {shot && (
+            <ShotRow
+              shot={shot}
+              panel={shotPanel}
+              showTip={showShotTip}
+              onOpenSettings={onOpenShotSettings}
+            />
+          )}
           {isE2 && <E2Card shortcut={manualShortcut} />}
           {isE1 && <E1Card shortcut={manualShortcut} />}
-          {!isE2 && <SummaryCard counts={counts} tokens={payload?.estimatedTokens ?? 0} />}
+          {!isE2 && (
+            <SummaryCard
+              counts={counts}
+              tokens={payload?.estimatedTokens ?? 0}
+              hasImage={hasImage}
+            />
+          )}
           <div>
             <label class={LABEL} for="bp-note">
               {t('drawerNoteLabel')}
@@ -591,7 +734,10 @@ export function Drawer(props: DrawerProps) {
         </div>
       )}
 
-      <footer class="flex-none px-4 py-3 border-t border-slate-200 bg-white">
+      <footer
+        ref={footerRef}
+        class="flex-none px-4 py-3 border-t border-slate-200 bg-white"
+      >
         {isE3 && (
           <div
             class="mb-2.5 p-3 rounded-md border border-red-200 bg-red-50 text-red-900"
@@ -623,8 +769,8 @@ export function Drawer(props: DrawerProps) {
                   type="button"
                   data-testid="bp-open-tab"
                   class={E3_BUTTON}
-                  disabled={openTabBusy}
-                  onClick={handleOpenInTab}
+                  disabled={openingTab}
+                  onClick={() => void handleOpenInTab()}
                 >
                   <span>{t('drawerOpenInNewTab')}</span>
                   <IconExternal className="shrink-0 text-red-700" />
@@ -644,26 +790,216 @@ export function Drawer(props: DrawerProps) {
           </div>
         )}
         <button
+          ref={copyButtonRef}
           type="button"
           data-testid="bp-copy"
-          disabled={!canCopy}
-          onClick={handleCopy}
-          class={`w-full h-10 px-4 rounded-md flex items-center justify-center gap-2 text-[14px] leading-[20px] font-semibold text-white transition-colors duration-150 ${
-            feedback === 'copied'
-              ? 'bg-emerald-700'
-              : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800'
-          } disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed ${FOCUS_RING}`}
+          disabled={writingImage || (atImage ? openingTab : !canCopy)}
+          onClick={handleMainButton}
+          class={
+            imageId !== null
+              ? `${STEP_BUTTON} ${STEP_BUTTON_COLOR[step]} ${disabledStyle}`
+              : `w-full h-10 px-4 rounded-md flex items-center justify-center gap-2 text-[14px] leading-[20px] font-semibold text-white transition-colors duration-150 ${
+                  step === 'textCopied'
+                    ? 'bg-emerald-700'
+                    : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800'
+                } ${disabledStyle} ${FOCUS_RING}`
+          }
         >
-          {feedback === 'copied' ? <IconCheck /> : <IconCopy />}
+          {imageId !== null ? (
+            <StepIcon step={step} needsTab={imageNeedsTab} />
+          ) : step === 'textCopied' ? (
+            <IconCheck />
+          ) : (
+            <IconCopy />
+          )}
           <span class="truncate min-w-0" aria-live="polite">
-            {feedback === 'copied' ? t('drawerCopied') : t('drawerCopy')}
+            {imageId !== null
+              ? stepLabel(step, imageNeedsTab)
+              : step === 'textCopied'
+                ? t('drawerCopied')
+                : t('drawerCopy')}
           </span>
+          {atImage && step === 'image' && imageNeedsTab && <IconExternal className="shrink-0" />}
         </button>
-        <p class="mt-1.5 text-center text-[13px] leading-[18px] text-slate-600 truncate">
-          {t('drawerCopyHelper')}
-        </p>
+        {imageId !== null ? (
+          <StepHelp
+            state={copyState}
+            needsTab={imageNeedsTab}
+            canCopyText={canCopy}
+            onCopyText={() => void handleCopy()}
+            onOpenInTab={onOpenInTab && (() => void handleOpenInTab('image'))}
+          />
+        ) : (
+          <PlainHelp shotCopied={copyState.shotCopied} reserve={reserveHelp} />
+        )}
       </footer>
     </Shell>
+  );
+
+  return (
+    <>
+      {drawer}
+      {/* 檢視層放在 <aside> 外面：抽屜進場動畫帶 transform，fixed 子元素會以抽屜為基準 */}
+      {shot && shotPanel.viewerOpen && (
+        <ShotViewer key={shot.id} shot={shot} panel={shotPanel} onKeyDown={handleKeyDown} />
+      )}
+    </>
+  );
+}
+
+// ---------- 兩步按鈕（T078，R030 T078；只在有圖時使用） ----------
+
+/** 所有狀態都有 border、固定 h-10 單行，切換時尺寸不變 */
+const STEP_BUTTON = `w-full h-10 px-3 rounded-md border flex items-center justify-center gap-2 text-[14px] leading-[20px] font-semibold whitespace-nowrap transition-colors duration-150 ${FOCUS_RING}`;
+const STEP_BUTTON_FIRST =
+  'bg-blue-600 border-transparent text-white hover:bg-blue-700 active:bg-blue-800';
+const STEP_BUTTON_COPIED =
+  'bg-emerald-700 border-transparent text-white hover:bg-emerald-800 active:bg-emerald-900';
+const STEP_BUTTON_COLOR: Record<CopyStep, string> = {
+  text: STEP_BUTTON_FIRST,
+  textFailed: STEP_BUTTON_FIRST,
+  textCopied: STEP_BUTTON_COPIED,
+  image:
+    'bg-blue-50 border-blue-500 text-blue-800 hover:bg-blue-100 hover:border-blue-600 active:bg-blue-200',
+  imageCopied: STEP_BUTTON_COPIED,
+};
+const STEP_HELP = 'mt-1.5 min-h-[36px] text-center text-[13px] leading-[18px] text-slate-600';
+const TEXT_LINK =
+  'inline bg-transparent p-0 rounded text-[13px] leading-[18px] font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-800 hover:decoration-blue-800 active:text-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1';
+
+/** 沒有可用的圖時的說明列；圖可能還在剪貼簿時改顯示提醒（T086），其餘與 v1.0 逐字相同 */
+function PlainHelp({ shotCopied, reserve }: { shotCopied: boolean; reserve: boolean }) {
+  if (shotCopied) {
+    return (
+      <p class={STEP_HELP} role="status" data-testid="bp-shot-clipboard-note">
+        {t('drawerShotMayRemain')}
+      </p>
+    );
+  }
+  return (
+    <p
+      class={`mt-1.5 ${reserve ? 'min-h-[36px] ' : ''}text-center text-[13px] leading-[18px] text-slate-600 truncate`}
+    >
+      {t('drawerCopyHelper')}
+    </p>
+  );
+}
+
+function StepIcon({ step, needsTab }: { step: CopyStep; needsTab: boolean }) {
+  if (step === 'textCopied' || step === 'imageCopied') return <IconCheck className="shrink-0" />;
+  if (step !== 'image') return <IconCopy className="shrink-0" />;
+  // 開新分頁的圖示放在文字右邊
+  return needsTab ? null : <IconImage className="shrink-0" />;
+}
+
+function stepLabel(step: CopyStep, needsTab: boolean): string {
+  switch (step) {
+    case 'textCopied':
+      return t('drawerTextCopied');
+    case 'image':
+      return t(needsTab ? 'drawerCopyShotInTab' : 'drawerCopyShot');
+    case 'imageCopied':
+      return t('drawerShotCopied');
+    default:
+      return t('drawerCopy');
+  }
+}
+
+/** 主按鈕下方：說明列（固定兩行高，按鈕不跳動），或複製截圖失敗的提示框 */
+function StepHelp({
+  state,
+  needsTab,
+  canCopyText,
+  onCopyText,
+  onOpenInTab,
+}: {
+  state: CopyState;
+  needsTab: boolean;
+  canCopyText: boolean;
+  onCopyText: () => void;
+  onOpenInTab: (() => void) | undefined;
+}) {
+  const { step, openingTab, writingImage, imageFailed, openTabFailed, shotCopied } = state;
+  if (step === 'text' || step === 'textFailed') {
+    return <p class={STEP_HELP}>{t('drawerCopyHelperTextFirst')}</p>;
+  }
+  const copyTextLink = (
+    <button
+      type="button"
+      data-testid="bp-copy-text-again"
+      class={`${TEXT_LINK} ${
+        writingImage ? 'disabled:cursor-wait' : 'disabled:opacity-50 disabled:cursor-not-allowed'
+      }`}
+      disabled={writingImage || openingTab || !canCopyText}
+      onClick={onCopyText}
+    >
+      {t('drawerCopyTextAgain')}
+    </button>
+  );
+
+  // 從提示框開分頁時，處理中與失敗後都留著框，才能看到停用狀態並重試
+  if (imageFailed || (!needsTab && (openingTab || openTabFailed))) {
+    // 對齊標題的文字；沒有標題行時不縮排
+    const indent = imageFailed ? 'pl-5' : '';
+    return (
+      <div
+        role="alert"
+        data-testid="bp-shot-copy-failed"
+        class="mt-2 p-2.5 rounded-md border border-amber-200 bg-amber-50 text-left"
+      >
+        {imageFailed && (
+          <p class="mb-2 flex items-start gap-1.5 text-[13px] leading-[18px] font-medium text-amber-900">
+            <IconAlert size={14} className="text-amber-700 mt-[2px]" />
+            {t('drawerShotCopyFailed')}
+          </p>
+        )}
+        <div class={`${indent} flex flex-wrap items-center gap-x-3 gap-y-1.5`}>
+          {onOpenInTab && (
+            <button
+              type="button"
+              data-testid="bp-shot-open-tab"
+              class={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded border border-amber-600 bg-white text-amber-900 text-[13px] leading-[18px] font-medium whitespace-nowrap hover:bg-amber-100 active:bg-amber-200 disabled:opacity-60 disabled:cursor-wait ${FOCUS_RING} focus-visible:ring-offset-amber-50`}
+              disabled={openingTab}
+              onClick={onOpenInTab}
+            >
+              {t('drawerOpenInNewTab')}
+              <IconExternal className="shrink-0 text-amber-800" />
+            </button>
+          )}
+          {copyTextLink}
+        </div>
+        {openTabFailed && (
+          <p
+            role="status"
+            data-testid="bp-open-tab-error"
+            class={`mt-1.5 ${indent} text-[13px] leading-[18px] font-medium text-red-700`}
+          >
+            {t('drawerShotOpenTabFailed')}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {openTabFailed && (
+        <p
+          role="status"
+          data-testid="bp-open-tab-error"
+          class="mt-1.5 flex items-start justify-center gap-1.5 text-[13px] leading-[18px] font-medium text-red-700"
+        >
+          <IconAlert size={14} className="mt-[2px]" />
+          {t('drawerShotOpenTabFailed')}
+        </p>
+      )}
+      <p class={STEP_HELP}>
+        <IconCheck size={12} className="inline-block align-[-1px] mr-1 text-emerald-700" />
+        {t(shotCopied ? 'drawerCopyHelperPasteShot' : 'drawerCopyHelperShotNext')}
+        <span class="mx-1.5 text-slate-400">·</span>
+        {copyTextLink}
+      </p>
+    </>
   );
 }
 
@@ -772,12 +1108,15 @@ function RedactionCard({
   payload,
   onViewFullText,
   buttonRef,
+  hasImage,
 }: {
   payload?: BugPackPayload;
   /** 沒有全文（E2）時不傳，按鈕隱藏 */
   onViewFullText?: () => void;
   /** 從全文返回時焦點移回這顆按鈕 */
   buttonRef?: RefObject<HTMLButtonElement | null>;
+  /** 有附截圖：標題講明只檢查了文字，避免誤會圖片也檢查過 */
+  hasImage: boolean;
 }) {
   const summary = payload?.redactionSummary ?? { totalRedacted: 0, breakdown: {} };
   const redacted = summary.totalRedacted > 0;
@@ -786,10 +1125,13 @@ function RedactionCard({
     .map(([kind, n]) => `${redactionKindLabel(kind)} ${formatNumber(n)}`)
     .join(' · ');
   const title = !redacted
-    ? t('drawerNoSensitive')
+    ? t(hasImage ? 'drawerNoSensitiveInText' : 'drawerNoSensitive')
     : summary.totalRedacted === 1
-      ? t('drawerRedactedOne')
-      : t('drawerRedactedCount', formatNumber(summary.totalRedacted));
+      ? t(hasImage ? 'drawerRedactedOneInText' : 'drawerRedactedOne')
+      : t(
+          hasImage ? 'drawerRedactedCountInText' : 'drawerRedactedCount',
+          formatNumber(summary.totalRedacted),
+        );
   return (
     <section
       data-testid="bp-redaction"
@@ -963,7 +1305,15 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SummaryCard({ counts, tokens }: { counts: Counts; tokens: number }) {
+function SummaryCard({
+  counts,
+  tokens,
+  hasImage,
+}: {
+  counts: Counts;
+  tokens: number;
+  hasImage: boolean;
+}) {
   const errors =
     counts.repeatedErrors > 0
       ? `${formatNumber(counts.consoleErrors)} (${t('drawerRepeated', formatNumber(counts.repeatedErrors))})`
@@ -996,7 +1346,10 @@ function SummaryCard({ counts, tokens }: { counts: Counts; tokens: number }) {
       <div class="mt-2 pt-2 border-t border-slate-200">
         <SummaryRow
           label={t('drawerEstimatedTokens')}
-          value={t('drawerTokensValue', formatNumber(tokens))}
+          value={t(
+            hasImage ? 'drawerTokensValueWithImage' : 'drawerTokensValue',
+            formatNumber(tokens),
+          )}
         />
       </div>
     </section>

@@ -165,7 +165,7 @@
     "message": "Auto-redaction"
   },
   "optionsRedactAlways": {
-    "message": "Keys, tokens, passwords and headers are always redacted (can't be turned off)."
+    "message": "Keys, tokens, passwords and headers are always redacted (can't be turned off). Applies to text only, not screenshots."
   },
   "optionsRedactPii": {
     "message": "Redact email addresses and credit card numbers"
@@ -199,6 +199,12 @@
   },
   "optionsOutputTitle": {
     "message": "Output"
+  },
+  "optionsAttachScreenshot": {
+    "message": "Attach a screenshot when packing"
+  },
+  "optionsAttachScreenshotHint": {
+    "message": "Captures the visible part of the page. The image isn't redacted and stays on this computer unless you paste it elsewhere."
   },
   "optionsDefaultPreset": {
     "message": "Default prompt preset"

@@ -4,7 +4,12 @@
 // ?lang=en|zh_TW|zh-TW（預設 en）：切換介面語言，例如 ?state=normal&lang=zh_TW
 // ?openTab=fail：E3 的「在新分頁開啟」回失敗，看簡短錯誤（T029；搭配 ?state=e3）
 // ?shortcut=…：手動錄製快捷鍵（預設 Ctrl+Shift+E；給空字串 `?shortcut=` 看「未設定」提示）
-import { Drawer, isCloseKey } from '../content/ui/Drawer.tsx';
+// ?shot=ok|nav|removed|failed|other-site|broken|wide|tall：畫面截圖列（T077；broken＝壞圖，會降為 failed）
+// ?tip=1：截圖列的首次提示；?variant=page：預覽分頁版面
+// ?copyStep=image：直接從「再複製截圖」開始（T078；要搭配 ?shot=ok）
+// ?clipboard=none：沒有 navigator.clipboard（模擬 http:// 網站）；?clipboard=image-fail：只有圖片複製會失敗
+// ?openTab=slow-fail：開分頁 600ms 後才回失敗，看處理中的樣子
+import { Drawer, isCloseKey, type DrawerProps } from '../content/ui/Drawer.tsx';
 import { installKeyGuard } from '../content/ui/keyGuard.ts';
 import { mountRoot } from '../content/ui/mountRoot.ts';
 import type { BugPackPayload, TimelineEvent } from '../types/index.ts';
@@ -167,6 +172,65 @@ const MARKDOWN = [
   'Not captured: none',
 ].join('\n');
 
+type PlaygroundShot = NonNullable<DrawerProps['shot']>;
+
+/** 程式產生的假截圖（白底網頁，含格線與四角色塊，方便看有沒有被裁切） */
+function makeFakeShot(width: number, height: number): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#1e3a5f';
+  ctx.fillRect(0, 0, width, height * 0.08);
+  ctx.fillStyle = '#e5e7eb';
+  ctx.fillRect(0, height * 0.08, width * 0.2, height);
+  ctx.fillStyle = '#334155';
+  ctx.font = '28px sans-serif';
+  ctx.fillText('Profile settings (fake)', width * 0.24, height * 0.18);
+  ctx.font = '18px sans-serif';
+  for (let i = 0; i < 12; i++) {
+    ctx.fillText(`Row ${i + 1}: user${i}@example.com`, width * 0.24, height * (0.26 + i * 0.055));
+  }
+  ctx.fillStyle = '#dc2626';
+  const mark = Math.max(6, Math.min(width, height) * 0.03);
+  for (const [x, y] of [
+    [0, 0],
+    [width - mark, 0],
+    [0, height - mark],
+    [width - mark, height - mark],
+  ] as const) {
+    ctx.fillRect(x, y, mark, mark);
+  }
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+/** 截圖列的各種狀態；沒給 ?shot 就不傳（與 v1.0 相同） */
+function makeShot(name: string | null): PlaygroundShot | undefined {
+  const base = { id: 'shot-1', kind: 'capture', status: 'ok' } as const;
+  switch (name) {
+    case 'ok':
+      return { ...base, dataUrl: makeFakeShot(1920, 1200) };
+    case 'nav':
+      return { ...base, kind: 'afterNavigation', dataUrl: makeFakeShot(1920, 1200) };
+    case 'removed':
+      return { ...base, status: 'removed', dataUrl: makeFakeShot(1920, 1200) };
+    case 'failed':
+      return { ...base, status: 'failed' };
+    case 'other-site':
+      return { ...base, status: 'otherSite', kind: 'afterNavigation' };
+    case 'broken':
+      return { ...base, dataUrl: `data:image/jpeg;base64,${btoa('not a jpeg')}` };
+    case 'wide':
+      return { ...base, dataUrl: makeFakeShot(2560, 300) };
+    case 'tall':
+      return { ...base, dataUrl: makeFakeShot(400, 2400) };
+    default:
+      return undefined;
+  }
+}
+
 function readState(): PlaygroundState {
   const value = new URLSearchParams(location.search).get('state') as PlaygroundState | null;
   return value && STATES.includes(value) ? value : 'normal';
@@ -181,6 +245,18 @@ function breakClipboard(): void {
     });
   }
   document.execCommand = () => false;
+}
+
+/** 兩步按鈕示範用（T078）：見檔頭 ?clipboard */
+function applyClipboardMode(mode: string | null): void {
+  if (mode === 'none') {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  } else if (mode === 'image-fail') {
+    Object.defineProperty(navigator.clipboard, 'write', {
+      configurable: true,
+      value: () => Promise.reject(new Error('playground: write blocked')),
+    });
+  }
 }
 
 /** 介面語言：zh_TW 或 zh-TW 為繁中，其他一律 en */
@@ -211,13 +287,25 @@ function main(): void {
     if (log) log.textContent = `host keydown: ${event.key}`;
   });
 
+  const params = new URLSearchParams(location.search);
+  applyClipboardMode(params.get('clipboard'));
+  const variant: DrawerProps['variant'] = params.get('variant') === 'page' ? 'page' : 'drawer';
+  const escapeRef: NonNullable<DrawerProps['escapeRef']> = { current: null };
+  /** 截圖狀態的唯一來源（模擬擁有者）；抽屜只顯示 */
+  let shot = makeShot(params.get('shot'));
+  /** E2E 用：抽屜回呼的紀錄 */
+  const shotCalls: string[] = [];
+
   const close = () => {
     root.render(null);
     if (log) log.textContent = 'Drawer closed (reload to reopen).';
   };
   installKeyGuard(() => root.host, {
     onGuardedKey: (event) => {
-      if (isCloseKey(event)) close();
+      if (!isCloseKey(event)) return;
+      // 檢視層開著時，Esc 先給檢視層用掉
+      if (escapeRef.current?.()) return;
+      if (variant !== 'page') close();
     },
   });
 
@@ -246,40 +334,90 @@ function main(): void {
               lateInjection: false,
             });
 
-  const markdown =
+  let markdown =
     state === 'e2'
-      ? ''
+      ? shot
+        ? '## Bug Report\n\nNo events were captured.'
+        : ''
       : state === 'full-none' || state === 'suspected'
         ? stripTags(MARKDOWN)
         : MARKDOWN;
-  (window as unknown as Record<string, unknown>).__BP_PLAYGROUND__ = { markdown, root };
+  const baseMarkdown = markdown;
+  (window as unknown as Record<string, unknown>).__BP_PLAYGROUND__ = {
+    markdown,
+    root,
+    shotCalls,
+  };
 
-  root.render(
-    <Drawer
-      state={state === 'packing' ? 'packing' : 'ready'}
-      payload={payload}
-      markdown={markdown}
-      manualShortcut={readShortcut()}
-      onClose={close}
-      onPresetChange={(preset) => {
-        if (log) log.textContent = `preset: ${preset}`;
-      }}
-      onNoteChange={(note) => {
-        if (log) log.textContent = `note: ${note}`;
-      }}
-      onOpenInTab={() => {
-        if (log) log.textContent = 'open in new tab';
-        // ?openTab=fail：模擬 SW 回失敗（存不進去、開不了分頁），E3 盒顯示簡短錯誤（T029）
-        if (new URLSearchParams(location.search).get('openTab') === 'fail') {
-          return Promise.resolve(false);
-        }
-        return undefined;
-      }}
-      onOpenOptions={() => {
-        if (log) log.textContent = 'open options #redaction';
-      }}
-    />,
-  );
+  const updateShot = (call: string, status: PlaygroundShot['status']) => {
+    shotCalls.push(call);
+    if (shot) shot = { ...shot, status };
+    renderDrawer();
+  };
+  const renderDrawer = () => {
+    const drawer = (
+      <Drawer
+        variant={variant}
+        shot={shot}
+        showShotTip={params.get('tip') === '1'}
+        escapeRef={escapeRef}
+        onShotRemove={() => updateShot('remove', 'removed')}
+        onShotRestore={() => updateShot('restore', 'ok')}
+        onShotDecodeError={(id) => updateShot(`decode-error:${id}`, 'failed')}
+        onOpenShotSettings={() => {
+          if (log) log.textContent = 'open options #output';
+        }}
+        state={state === 'packing' ? 'packing' : 'ready'}
+        payload={payload}
+        markdown={markdown}
+        manualShortcut={readShortcut()}
+        onClose={close}
+        onPresetChange={(preset) => {
+          if (log) log.textContent = `preset: ${preset}`;
+        }}
+        onNoteChange={(note) => {
+          if (log) log.textContent = `note: ${note}`;
+          // 有圖時才讓全文跟著備註變（看按鈕回到第一步）
+          if (!shot) return;
+          markdown = `${baseMarkdown}\n\nNote: ${note}`;
+          renderDrawer();
+        }}
+        initialCopyStep={params.get('copyStep') === 'image' ? 'image' : undefined}
+        onOpenInTab={(options) => {
+          if (log) log.textContent = options?.step ? 'open in new tab: image' : 'open in new tab';
+          // ?openTab=fail：模擬 SW 回失敗（存不進去、開不了分頁），E3 盒顯示簡短錯誤（T029）
+          const result = params.get('openTab');
+          if (result === 'fail') return Promise.resolve(false);
+          if (result === 'slow-fail') {
+            return new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 600));
+          }
+          return undefined;
+        }}
+        onOpenOptions={() => {
+          if (log) log.textContent = 'open options #redaction';
+        }}
+      />
+    );
+    // page 版要有撐滿視窗的外層（宿主本身是 0×0）
+    root.render(
+      variant === 'page' ? (
+        <div
+          style={{
+            position: 'fixed',
+            inset: '0',
+            display: 'flex',
+            flexDirection: 'column',
+            pointerEvents: 'auto',
+          }}
+        >
+          {drawer}
+        </div>
+      ) : (
+        drawer
+      ),
+    );
+  };
+  renderDrawer();
 
   const query = (testId: string) =>
     root.shadowRoot.querySelector<HTMLElement>(`[data-testid="${testId}"]`);

@@ -46,11 +46,12 @@ import type {
   ShortcutsResponse,
   TabStatusMessage,
 } from '../../types/messages.ts';
-import { Drawer, isCloseKey } from '../ui/Drawer.tsx';
+import { Drawer, isCloseKey, type DrawerProps } from '../ui/Drawer.tsx';
 import { installKeyGuard } from '../ui/keyGuard.ts';
 import { mountRoot, RECBAR_TAG, type MountedRoot } from '../ui/mountRoot.ts';
 import { RecBar } from '../ui/RecBar.tsx';
 import { startDomRecorder } from './domRecorder.ts';
+import { dispose as disposeShotClient, handleShotUi, takeShot } from './shotClient.ts';
 
 /** 同一個 isolated world 裡前一份腳本留下的收攤函式（網頁看不到 isolated world 的全域） */
 const HANDOVER_KEY = Symbol.for('bugpack.isolated');
@@ -79,8 +80,29 @@ interface RecBarState {
 /** packAndOpen 的結果（見該函式說明） */
 type PackOutcome = 'opened' | 'superseded' | 'skipped';
 
+/** 抽屜的截圖；圖只留在這裡的記憶體，關抽屜或重新擷取就丟掉 */
+type SessionShot = NonNullable<DrawerProps['shot']>;
+
+/** 「在新分頁開啟」的步驟：文字版（E3 備援）或接著複製截圖 */
+type OpenTabStep = 'text' | 'image';
+
+/** 某一步的「在新分頁開啟」請求 */
+interface OpenTabRequest {
+  promise: Promise<boolean>;
+  /** 成功後的冷卻期限（Unix 毫秒）；還在等 SW 回覆時是 undefined */
+  cooldownUntil?: number;
+}
+
 /** 一次擷取的內容：已遮蔽、已截斷的結果固定（快取），備註／Prompt 預設可在抽屜裡改 */
 interface CaptureSession {
+  /** 每次打包一個新值；改備註、Prompt、移除或復原圖片都不變 */
+  packKey: string;
+  /** undefined＝設定關閉，抽屜整列不顯示 */
+  shot: SessionShot | undefined;
+  /** 縮圖列下方的首次提示 */
+  showShotTip: boolean;
+  /** 跟著這份打包走，所以冷卻與共用請求以「打包＋步驟」為單位，換新打包就重新開始 */
+  openTabs: Map<OpenTabStep, OpenTabRequest>;
   /** 打包前的原始事件與 meta：複製失敗備援（T018）送給 SW，由 preview 以同一份設定重新打包 */
   events: TimelineEvent[];
   meta: PayloadMeta;
@@ -143,11 +165,18 @@ interface CaptureSession {
     renderRecBar();
   };
 
+  /** 由抽屜填入：檢視層開著就關掉它並回 true */
+  const escapeRef: NonNullable<DrawerProps['escapeRef']> = { current: null };
+
   // 第一件事：鍵盤隔離要比網頁的監聽更早註冊（document_start），抽屜還沒開時 getHost 回傳 null、不攔任何按鍵
   // 只綁抽屜的宿主：錄製條不攔鍵盤、不吃 Esc（T017）
   const removeKeyGuard = installKeyGuard(() => root?.host, {
     onGuardedKey: (event) => {
-      if (isCloseKey(event)) closeDrawer();
+      // 長按的重複 keydown 不算：第一下剛關掉檢視層，不可接著把抽屜也關掉
+      if (!isCloseKey(event) || event.repeat) return;
+      // 檢視層開著：這次 Esc 只關檢視層
+      if (escapeRef.current?.()) return;
+      closeDrawer();
     },
   });
 
@@ -184,25 +213,23 @@ interface CaptureSession {
 
   // ── 打包與渲染 ──
 
-  /** 只套備註與 Prompt（不遮蔽、不截斷） */
+  /** 只套備註、Prompt 與截圖說明行（不遮蔽、不截斷） */
   const render = (
     prepared: PreparedPayload,
     note: string,
     preset: PromptPreset,
+    shot: SessionShot | undefined,
   ): { payload: BugPackPayload; markdown: string } =>
     renderPayload(prepared, {
       ...(note.trim() !== '' ? { userNote: note } : {}),
       promptPreset: preset,
+      ...(shot?.status === 'ok' ? { screenshot: 'capture' } : {}),
     });
 
   // ── 抽屜的外開連結（T018）：定義在 renderDrawer 之前，renderDrawer 才不會引用到還沒初始化的 const ──
 
   /** 「在新分頁開啟」成功後多久內再按不重送（連點會存出多份 fallback pack，吃 storage.session 配額） */
   const OPEN_IN_TAB_COOLDOWN_MS = 1000;
-  /** 進行中的「在新分頁開啟」：SW 還沒回覆前再按，共用同一次請求 */
-  let openingInTab: Promise<boolean> | null = null;
-  /** 上一次成功開啟後的冷卻期限（Unix 毫秒） */
-  let openInTabCooldownUntil = 0;
 
   /** 請 SW 存 fallback pack 並開預覽分頁；回傳 SW 是否確認開成功（context 失效、存不進去、開不了都算失敗） */
   const requestOpenPreview = async (message: OpenPreviewMessage): Promise<boolean> => {
@@ -217,15 +244,16 @@ interface CaptureSession {
   };
 
   /**
-   * 複製失敗的最後備援（T018）：請 SW 在擴充功能分頁開同一份打包。
-   * 帶原始事件與 meta（不帶已打包的 Markdown），加上目前的備註與 Prompt 預設。
-   * 回傳是否開成功（T029：抽屜據此顯示簡短錯誤）；處理中或剛開過（短暫防連點）不重送
+   * 請 SW 在擴充功能分頁開同一份打包：複製失敗的最後備援（T018），或網頁不能寫圖時接著複製截圖（step: 'image'）。
+   * 帶原始事件與 meta（不帶已打包的 Markdown），加上目前的備註、Prompt 預設與可用的截圖。
+   * 回傳是否開成功（T029：抽屜據此顯示簡短錯誤）；同一步處理中或剛開過（短暫防連點）不重送
    */
-  const openInTab = (): Promise<boolean> => {
+  const openInTab = (options?: { step?: 'image' }): Promise<boolean> => {
     if (!session) return Promise.resolve(false);
-    if (openingInTab) return openingInTab;
-    if (Date.now() < openInTabCooldownUntil) return Promise.resolve(true);
-    const { meta } = session;
+    const { meta, shot, openTabs } = session;
+    const step: OpenTabStep = options?.step ?? 'text';
+    const previous = openTabs.get(step);
+    if (previous && (previous.cooldownUntil ?? Infinity) > Date.now()) return previous.promise;
     const promise = requestOpenPreview({
       type: 'openPreview',
       events: session.events,
@@ -240,23 +268,26 @@ interface CaptureSession {
         dropped: { ...meta.dropped },
         note: session.note,
         preset: session.preset,
+        ...(step === 'image' ? { copyStep: step } : {}),
       },
-    })
-      .then((ok) => {
-        if (ok) openInTabCooldownUntil = Date.now() + OPEN_IN_TAB_COOLDOWN_MS;
-        return ok;
-      })
-      .finally(() => {
-        if (openingInTab === promise) openingInTab = null;
-      });
-    openingInTab = promise;
+      ...(shot?.status === 'ok' && shot.dataUrl
+        ? { shot: { dataUrl: shot.dataUrl, kind: shot.kind } }
+        : {}),
+    }).then((ok) => {
+      // 失敗可以馬上重試；成功後短時間內不重送
+      if (ok) request.cooldownUntil = Date.now() + OPEN_IN_TAB_COOLDOWN_MS;
+      else openTabs.delete(step);
+      return ok;
+    });
+    const request: OpenTabRequest = { promise };
+    openTabs.set(step, request);
     return promise;
   };
 
-  /** 全文底部「到設定頁加入自訂黑名單」（T018）：請 SW 開設定頁 #redaction；不等回覆，context 失效時略過 */
-  const openOptions = (): void => {
+  /** 請 SW 開設定頁並捲到指定區塊；不等回覆，context 失效時略過 */
+  const openOptions = (section: OpenOptionsMessage['section']): void => {
     if (!isContextAlive()) return;
-    const message: OpenOptionsMessage = { type: 'openOptions', section: 'redaction' };
+    const message: OpenOptionsMessage = { type: 'openOptions', section };
     try {
       chrome.runtime.sendMessage(message).catch(() => {});
     } catch {
@@ -268,35 +299,116 @@ interface CaptureSession {
     if (!session) return;
     const firstMount = !root;
     if (!root) root = mountRoot();
+    const { shadowRoot } = root.host;
+    const hadFocus = !!shadowRoot?.activeElement;
     root.render(
       h(Drawer, {
         state: 'ready',
+        packKey: session.packKey,
         payload: session.payload,
         markdown: session.markdown,
+        shot: session.shot,
+        showShotTip: session.showShotTip,
+        escapeRef,
         manualShortcut,
         onClose: closeDrawer,
         onOpenInTab: openInTab,
-        onOpenOptions: openOptions,
+        onOpenOptions: () => openOptions('redaction'),
         onNoteChange: (note: string) => updateSession({ note }),
         onPresetChange: (preset: PromptPreset) => {
           updateSession({ preset });
           rememberPreset(preset);
         },
+        onShotRemove: removeShot,
+        onShotRestore: restoreShot,
+        onShotDecodeError: failShot,
+        onOpenShotSettings: openShotSettings,
       }),
     );
+    // 換圖或收起提示時，正有焦點的按鈕可能消失，焦點會掉回宿主頁、Esc 失效：移回抽屜本體
+    if (hadFocus && !shadowRoot.activeElement) {
+      shadowRoot.querySelector('aside')?.focus({ preventScroll: true });
+    }
     // 抽屜剛掛上：錄製條讓位到抽屜左邊（T031）
     if (firstMount) renderRecBar();
   };
 
-  /** 備註或 Prompt 預設變更：只重算全文與 token，payload 物件沿用同一個 */
-  const updateSession = (change: { note?: string; preset?: PromptPreset }): void => {
+  /** 備註、Prompt 預設或截圖狀態變更：只重算全文與 token，payload 物件沿用同一個 */
+  const updateSession = (
+    change: Partial<Pick<CaptureSession, 'note' | 'preset' | 'shot'>>,
+  ): void => {
     if (!session) return;
-    if (change.note !== undefined) session.note = change.note;
-    if (change.preset !== undefined) session.preset = change.preset;
-    const rebuilt = render(session.prepared, session.note, session.preset);
+    Object.assign(session, change);
+    // 圖變了，剛開過的分頁內容就不對了：馬上再按要真的重開。
+    // 換新的 Map 而不是清空，舊請求遲到的結果才不會動到新請求
+    if ('shot' in change) session.openTabs = new Map();
+    const rebuilt = render(session.prepared, session.note, session.preset, session.shot);
     session.markdown = rebuilt.markdown;
     session.payload.estimatedTokens = rebuilt.payload.estimatedTokens;
     renderDrawer();
+  };
+
+  // ── 抽屜的截圖（architecture 第 21.5 節） ──
+
+  /** 移除：圖留在記憶體供復原，但不再進 Markdown、也不隨「在新分頁開啟」送出 */
+  const removeShot = (): void => {
+    const shot = session?.shot;
+    if (shot?.status === 'ok') updateSession({ shot: { ...shot, status: 'removed' } });
+  };
+
+  const restoreShot = (): void => {
+    const shot = session?.shot;
+    if (shot?.status === 'removed') updateSession({ shot: { ...shot, status: 'ok' } });
+  };
+
+  /** 圖解不開：當作沒拍到並丟掉圖；已換成別張圖時忽略 */
+  const failShot = (id: string): void => {
+    const shot = session?.shot;
+    if (shot?.id === id) updateSession({ shot: { id, status: 'failed', kind: shot.kind } });
+  };
+
+  /** 這一頁按過「在設定關閉」；等待中的擷取可能早就讀了 ui 狀態，要靠它才知道 */
+  let shotTipDismissed = false;
+
+  /** 首次提示的「在設定關閉」：開設定頁，之後不再提示 */
+  const openShotSettings = (): void => {
+    openOptions('output');
+    shotTipDismissed = true;
+    persistUi({ shotTipDismissed: true });
+    if (!session) return;
+    session.showShotTip = false;
+    renderDrawer();
+  };
+
+  /**
+   * 拍目前畫面；永不 reject，拍不到就是 failed，打包照常進行。
+   * url 是取事件快照當下的網址：等待期間換了網址就不用這張圖，免得圖和時間軸不是同一個畫面
+   */
+  const shootPage = async (url: string): Promise<SessionShot> => {
+    const shot: SessionShot = { id: `shot-${++shotSeq}`, status: 'failed', kind: 'capture' };
+    if (location.href !== url) return shot;
+    try {
+      const response = await takeShot();
+      if (response.status === 'ok' && location.href === url) {
+        return { ...shot, status: 'ok', dataUrl: response.dataUrl };
+      }
+    } catch {
+      // 當作沒拍到
+    }
+    return shot;
+  };
+
+  /** 要不要顯示首次提示（共 2 次）；讀不到就不顯示，因為也記不了次數 */
+  const loadShotTip = async (): Promise<{ show: boolean; shownCount: number }> => {
+    try {
+      const ui = await getUiState();
+      return {
+        show: ui.shotTipShownCount < 2 && !ui.shotTipDismissed,
+        shownCount: ui.shotTipShownCount,
+      };
+    } catch {
+      return { show: false, shownCount: 0 };
+    }
   };
 
   /** 抽屜改選的 Prompt 記成下次的預設（F5）；寫入失敗不影響抽屜 */
@@ -309,17 +421,22 @@ interface CaptureSession {
     }
   };
 
-  /** 讀設定；讀取失敗（或 context 已失效）用預設值照常開抽屜 */
+  /**
+   * 讀設定；讀取失敗用預設值照常開抽屜。
+   * 只有截圖例外：預設是開啟，但不知道使用者是不是關掉了，寧可不拍
+   */
   const loadSettings = async (): Promise<UserSettings> => {
     try {
       return await getSettings();
     } catch {
-      return DEFAULT_SETTINGS;
+      return { ...DEFAULT_SETTINGS, attachScreenshot: false };
     }
   };
 
   /** 每次擷取 +1：連按兩次時只採用最後一次（讀設定是非同步的） */
   let captureSeq = 0;
+  /** 每次打包都要新的圖 id：短時間內重拍會拿到同一張圖，前一次的移除狀態不可沿用 */
+  let shotSeq = 0;
 
   /** 當下的環境資訊：打包與每秒同步共用（url 為呼叫當下的網址） */
   const currentMeta = (): RecMeta => ({
@@ -339,19 +456,26 @@ interface CaptureSession {
       LIMITS.dashcamWindowMs,
       Math.max(0, Date.now() - snapshot.startedAt),
     );
-    await packAndOpen(snapshot.events, {
-      ...currentMeta(),
-      mode: 'dashcam',
-      durationSec: Math.round(elapsedMs / 1000),
-      notCaptured: [],
-      dropped: snapshot.dropped,
-    });
+    const drawerAtStart = root;
+    await packAndOpen(
+      snapshot.events,
+      {
+        ...currentMeta(),
+        mode: 'dashcam',
+        durationSec: Math.round(elapsedMs / 1000),
+        notCaptured: [],
+        dropped: snapshot.dropped,
+      },
+      // 抽屜開著時再擷取，等待期間使用者關掉了抽屜：這次擷取作廢，抽屜不可又跳回來
+      () => drawerAtStart === null || root === drawerAtStart,
+    );
   };
 
   /**
-   * 讀設定 → 遮蔽、截斷（快取在 session）→ 開抽屜；Dashcam 擷取與手動停止共用。
+   * 讀設定 → 拍照（設定開啟時）→ 遮蔽、截斷（快取在 session）→ 開抽屜；Dashcam 擷取與手動停止共用。
+   * 拍照前不可卸載抽屜或錄製條：沒有宿主時不等畫面更新就拍，舊畫面可能入鏡。
    * 回傳結果：'opened'＝開了抽屜；'superseded'＝被較新的一次擷取取代；'skipped'＝已收攤或 beforeOpen 回 false。
-   * 打包本身出錯往外拋。beforeOpen 在開抽屜前一刻呼叫（手動停止用來先收起錄製條）：
+   * 打包本身出錯往外拋。beforeOpen 在開抽屜前一刻呼叫（決定還要不要開；手動停止也用來先收起錄製條）：
    * 遮蔽、截斷、render 全部算完才呼叫，打包出錯時錄製條還在、能顯示錯誤
    */
   const packAndOpen = async (
@@ -364,13 +488,29 @@ interface CaptureSession {
     if (disposed) return 'skipped';
     if (seq !== captureSeq) return 'superseded';
 
+    let shot: SessionShot | undefined;
+    let tip = { show: false, shownCount: 0 };
+    if (settings.attachScreenshot) {
+      [shot, tip] = await Promise.all([shootPage(baseMeta.url), loadShotTip()]);
+      if (disposed) return 'skipped';
+      if (seq !== captureSeq) return 'superseded';
+    }
+
     const prepared = preparePayload(events, baseMeta, settings);
     // 抽屜開著時再按一次：換成最新的事件，保留已經打的備註與選的預設；新開的抽屜用設定的預設
     const note = session?.note ?? '';
     const preset = session?.preset ?? settings.defaultPromptPreset;
-    const built = render(prepared, note, preset);
+    const built = render(prepared, note, preset, shot);
     if (beforeOpen && !beforeOpen()) return 'skipped';
+    // 抽屜開著、提示還在時再擷取：算同一次顯示，不重複計次
+    const tipOpen = session?.showShotTip === true;
+    const showShotTip = shot?.status === 'ok' && !shotTipDismissed && (tipOpen || tip.show);
+    if (showShotTip && !tipOpen) persistUi({ shotTipShownCount: tip.shownCount + 1 });
     session = {
+      packKey: `pack-${seq}`,
+      shot,
+      showShotTip,
+      openTabs: new Map(),
       events,
       meta: baseMeta,
       prepared,
@@ -699,6 +839,10 @@ interface CaptureSession {
         endManual();
         sendResponse(ack(true));
         return;
+      case 'shotUi':
+        // 隱藏要等畫面更新後才回覆
+        handleShotUi(message).then(sendResponse, () => sendResponse({ ok: false }));
+        return true;
       default:
         return;
     }
@@ -733,6 +877,7 @@ interface CaptureSession {
     bridge.dispose();
     removeKeyGuard();
     closeDrawer();
+    disposeShotClient();
     try {
       chrome.runtime.onMessage.removeListener(onRuntimeMessage);
     } catch {

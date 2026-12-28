@@ -44,7 +44,13 @@ let tabsCreateImpl: (props: { url?: string }) => Promise<unknown> = async (props
   url: props.url,
 });
 
-function installFakeChrome() {
+/** 額外的 chrome API（T084）：storage.session 與拍照用的 tabs 方法；不給就維持沒有 */
+interface FakeExtras {
+  session?: unknown;
+  tabs?: Record<string, unknown>;
+}
+
+function installFakeChrome(extras: FakeExtras = {}) {
   tabsCreate.mockClear();
   tabsCreateImpl = async (props) => ({ id: 1, url: props.url });
   const events = {
@@ -74,9 +80,10 @@ function installFakeChrome() {
         tabsCreate(props);
         return tabsCreateImpl(props);
       },
+      ...extras.tabs,
     },
     permissions: { onAdded: events.onAdded, onRemoved: events.onRemoved },
-    storage: { onChanged: events.storageChanged },
+    storage: { onChanged: events.storageChanged, session: extras.session },
   });
   return events;
 }
@@ -239,5 +246,95 @@ describe('安裝時開歡迎頁（T015）', () => {
     events.onInstalled.fire({ reason: 'install' });
     expect(tabsCreate).toHaveBeenCalledTimes(1);
     expect(handled).toBe(true);
+  });
+});
+
+describe('SW 啟動時清理（T084）', () => {
+  const TTL_MS = 30 * 60_000;
+
+  function fakeSession(entries: Record<string, unknown>) {
+    const data = new Map(Object.entries(entries));
+    const get = vi.fn(async (key: string | null) =>
+      key === null
+        ? Object.fromEntries(data)
+        : data.has(key)
+          ? { [key]: data.get(key) }
+          : ({} as Record<string, unknown>),
+    );
+    const session = {
+      get,
+      set: async (items: Record<string, unknown>) => {
+        for (const [key, value] of Object.entries(items)) data.set(key, value);
+      },
+      remove: async (key: string) => void data.delete(key),
+      setAccessLevel: async () => {},
+    };
+    return { data, get, session };
+  }
+
+  // fallback 不牽涉徽章，剛好只看儲存
+  const pack = (packId: string, ageMs: number) => ({
+    packId,
+    tabId: 7,
+    kind: 'fallback',
+    createdAt: Date.now() - ageMs,
+    events: [],
+    meta: { url: 'http://localhost/', startedAt: 0, endedAt: 0, dropped: { quota: 0, expired: 0 } },
+  });
+  const shot = (packId: string) => ({
+    packId,
+    createdAt: Date.now(),
+    status: 'failed',
+    kind: 'capture',
+  });
+
+  it('過期打包（連同截圖）與孤兒 shot: 都清掉，沒過期的留著', async () => {
+    const { data, session } = fakeSession({
+      'pending:old': pack('old', TTL_MS + 1_000),
+      'shot:old': shot('old'),
+      'pending:fresh': pack('fresh', 1_000),
+      'shot:fresh': shot('fresh'),
+      'shot:orphan': shot('orphan'),
+    });
+    installFakeChrome({ session });
+    await loadIndex();
+    await vi.waitFor(() => expect([...data.keys()]).toEqual(['pending:fresh', 'shot:fresh']));
+  });
+
+  it('清過期打包失敗時被吞掉，孤兒截圖照樣清', async () => {
+    const { data, get, session } = fakeSession({ 'shot:orphan': shot('orphan') });
+    get.mockRejectedValueOnce(new Error('storage busy'));
+    installFakeChrome({ session });
+    await loadIndex();
+    await vi.waitFor(() => expect(data.size).toBe(0));
+  });
+});
+
+describe('requestShot 訊息（T084）', () => {
+  it('同分頁的佇列工作未結束時仍會得到回覆', { timeout: 5_000 }, async () => {
+    const dataUrl = 'data:image/jpeg;base64,AAAA';
+    const events = installFakeChrome({
+      tabs: {
+        get: async () => ({ active: true, windowId: 1, url: 'http://localhost/' }),
+        captureVisibleTab: async () => dataUrl,
+        onActivated: fakeEvent(),
+      },
+    });
+    await loadIndex();
+    // loadIndex 會重置模組，要在之後載入才是 SW 入口用的同一個佇列
+    const { enqueueForTab } = await import('../src/background/tabSerial.ts');
+    let release: () => void = () => {};
+    const busy = enqueueForTab(7, () => new Promise<void>((resolve) => (release = resolve)));
+
+    const sendResponse = vi.fn();
+    const sender = { id: 'bugpack', frameId: 0, tab: { id: 7 } };
+    const kept = events.onMessage.listeners.map((listener) =>
+      listener({ type: 'requestShot' }, sender, sendResponse),
+    );
+    expect(kept.filter((value) => (value as unknown) === true)).toHaveLength(1);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ status: 'ok', dataUrl }));
+    expect(sendResponse).toHaveBeenCalledTimes(1);
+    release();
+    await busy;
   });
 });

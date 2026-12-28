@@ -1,5 +1,5 @@
 // 訊息型別：runtime（SW ↔ content script）與 bridge（MAIN ↔ ISOLATED，見 architecture 第 4 節）
-import type { PromptPreset, TimelineEvent } from './index.ts';
+import type { PromptPreset, ScreenshotKind, TimelineEvent } from './index.ts';
 
 // ── runtime 訊息（chrome.runtime / chrome.tabs.sendMessage） ──
 
@@ -160,6 +160,8 @@ export interface OpenPreviewMeta extends RecMeta {
   dropped: { quota: number; expired: number };
   note: string;
   preset: PromptPreset;
+  /** 預覽頁直接從「複製截圖」這一步開始（文字已在抽屜複製過，architecture 第 21.6 節） */
+  copyStep?: 'image';
 }
 
 /**
@@ -170,12 +172,14 @@ export interface OpenPreviewMessage {
   type: 'openPreview';
   events: TimelineEvent[];
   meta: OpenPreviewMeta;
+  /** 抽屜目前的截圖；沒有可用的圖就不帶 */
+  shot?: { dataUrl: string; kind: ScreenshotKind };
 }
 
-/** ISOLATED → SW：開設定頁並捲到指定區塊（目前只有自訂黑名單 #redaction） */
+/** ISOLATED → SW：開設定頁並捲到指定區塊（自訂黑名單 #redaction、輸出 #output） */
 export interface OpenOptionsMessage {
   type: 'openOptions';
-  section: 'redaction';
+  section: 'redaction' | 'output';
 }
 
 /** SW → 回應 openPreview（T029）：存不進去（例如配額不足）或開不了分頁回 ok: false */
@@ -194,7 +198,32 @@ export interface DiscardPackResponse {
   ok: boolean;
 }
 
+// ── 截圖（architecture 第 21.2 節） ──
+
+/** ISOLATED → SW：拍目前分頁的可見範圍（送出前已藏好自己的 UI）；處理時不可排進 enqueueForTab */
+export interface RequestShotMessage {
+  type: 'requestShot';
+}
+
+/** SW → 回應 requestShot */
+export type RequestShotResponse = { status: 'ok'; dataUrl: string } | { status: 'failed' };
+
+/** SW → ISOLATED：藏起或還原自己的 UI（SW 自行拍照時用） */
+export interface ShotUiMessage {
+  type: 'shotUi';
+  hidden: boolean;
+  /** 同一次拍照的藏起與還原帶同一個值 */
+  token: string;
+}
+
+/** ISOLATED → 回應 shotUi；hidden: true 時等到 2 個 rAF 才回 ok: true，等不到回 ok: false（SW 就不拍） */
+export interface ShotUiResponse {
+  ok: boolean;
+}
+
 export type RuntimeMessage =
+  | RequestShotMessage
+  | ShotUiMessage
   | DiscardPackMessage
   | OpenPreviewMessage
   | OpenOptionsMessage

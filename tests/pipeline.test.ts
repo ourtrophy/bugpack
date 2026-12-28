@@ -493,3 +493,21 @@ describe('T060：成功 API body 輸出預算', () => {
     expect(markdown).not.toContain('Bodies omitted for');
   });
 });
+
+describe('renderPayload 的 screenshot 選項（T076）', () => {
+  for (const screenshot of ['capture', 'afterNavigation'] as const) {
+    it(`${screenshot}：Markdown 多一行、estimatedTokens 跟著增加、redactionSummary 不變`, () => {
+      const prepared = preparePayload(events(), META, SETTINGS);
+      const plain = renderPayload(prepared, { promptPreset: 'generic' });
+      const shot = renderPayload(prepared, { promptPreset: 'generic', screenshot });
+      expect(shot.markdown.split('\n')).toHaveLength(plain.markdown.split('\n').length + 1);
+      expect(shot.markdown).toContain('- **Screenshot**: I may paste one');
+      expect(shot.payload.estimatedTokens).toBe(estimateTokens(shot.markdown));
+      expect(shot.payload.estimatedTokens).toBeGreaterThan(plain.payload.estimatedTokens);
+      // 前提：這份資料確實有遮蔽，摘要不是空的
+      expect(plain.payload.redactionSummary.totalRedacted).toBeGreaterThan(0);
+      expect(shot.payload.redactionSummary).toEqual(plain.payload.redactionSummary);
+      expect(countRedactionTags(shot.markdown)).toEqual(plain.payload.redactionSummary);
+    });
+  }
+});

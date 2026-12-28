@@ -36,6 +36,8 @@ vi.mock('../src/background/scriptRegistry.ts', () => registry);
 const pending = vi.hoisted(() => ({
   hasUnretrievedNavigation: vi.fn<(tabId: number) => Promise<boolean>>(async () => false),
   openPending: vi.fn<(tabId: number) => Promise<boolean>>(async () => true),
+  // T080：取回進行中連按的行為在 tests/pendingPack.test.ts 測
+  isOpeningPending: () => false,
   // T012：Popup「丟掉這次打包」
   getNavigationPending: vi.fn<(tabId: number) => Promise<{ packId: string } | undefined>>(
     async () => undefined,

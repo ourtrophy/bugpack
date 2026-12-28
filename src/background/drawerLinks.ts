@@ -1,15 +1,22 @@
 // 抽屜的兩個外開連結（T018）：網頁內容腳本不能直接開擴充功能頁，經 SW 開分頁
 // - openPreview：複製失敗的最後備援（R2、R8），存成 kind: 'fallback' 的 pending 後開 preview 分頁（不設徽章「1」）
-// - openOptions：全文底部「發現沒遮到的？」→ 設定頁 #redaction
+// - openOptions：開設定頁並捲到指定區塊（全文底部「發現沒遮到的？」→ #redaction；截圖設定 → #output）
 // 只接受自己的 content script（sender.id 相同、而且來自分頁）；內容一律視為不可信、先驗形狀
-import type { PromptPreset } from '../types/index.ts';
-import type { OpenPreviewMeta, OpenPreviewResponse, RuntimeMessage } from '../types/messages.ts';
-import { openFallbackPreview } from './pendingPack.ts';
+import { JPEG_PREFIX } from '../content/ui/shotImage.ts';
+import { LIMITS, type PromptPreset } from '../types/index.ts';
+import type {
+  OpenOptionsMessage,
+  OpenPreviewMeta,
+  OpenPreviewResponse,
+  RuntimeMessage,
+} from '../types/messages.ts';
+import { openFallbackPreview, type PreviewShot } from './pendingPack.ts';
 
 /** 設定頁（相對於擴充功能根目錄，與 manifest 的 options_ui.page 一致） */
 export const OPTIONS_PAGE = 'src/options/index.html';
 
 const PRESETS: readonly PromptPreset[] = ['generic', 'react-next', 'backend'];
+const OPTIONS_SECTIONS: readonly OpenOptionsMessage['section'][] = ['redaction', 'output'];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -38,12 +45,23 @@ export function isOpenPreviewMeta(value: unknown): value is OpenPreviewMeta {
     isCount(dropped.quota) &&
     isCount(dropped.expired) &&
     typeof value.note === 'string' &&
-    PRESETS.includes(value.preset as PromptPreset)
+    PRESETS.includes(value.preset as PromptPreset) &&
+    (value.copyStep === undefined || value.copyStep === 'image')
   );
 }
 
+/** openPreview 帶的截圖；沒帶或不合格都回 undefined（當作沒有圖，文字照常處理） */
+function readShot(value: unknown): PreviewShot | undefined {
+  if (!isObject(value)) return undefined;
+  const { dataUrl, kind } = value;
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(JPEG_PREFIX)) return undefined;
+  if (dataUrl.length > LIMITS.shotMaxChars) return undefined;
+  if (kind !== 'capture' && kind !== 'afterNavigation') return undefined;
+  return { dataUrl, kind };
+}
+
 /** 設定頁的網址（帶區塊 hash） */
-export function optionsUrl(section: 'redaction'): string {
+export function optionsUrl(section: OpenOptionsMessage['section']): string {
   return chrome.runtime.getURL(`${OPTIONS_PAGE}#${section}`);
 }
 
@@ -71,15 +89,16 @@ export function handleDrawerLinkMessage(
       reply(false);
       return undefined;
     }
-    void openFallbackPreview(tabId, message.events, message.meta).then(
+    const shot = readShot(message.shot);
+    void openFallbackPreview(tabId, message.events, message.meta, shot).then(
       () => reply(true),
       () => reply(false),
     );
     return true;
   }
   if (message?.type === 'openOptions') {
-    if (message.section !== 'redaction') return undefined;
-    void chrome.tabs.create({ url: optionsUrl('redaction') }).catch(() => {});
+    if (!OPTIONS_SECTIONS.includes(message.section)) return undefined;
+    void chrome.tabs.create({ url: optionsUrl(message.section) }).catch(() => {});
   }
   return undefined;
 }

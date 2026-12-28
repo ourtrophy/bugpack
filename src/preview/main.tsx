@@ -7,8 +7,17 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import './preview.css';
 import { preparePayload, renderPayload, type PreparedPayload } from '../core/pipeline.ts';
-import { Drawer, isCloseKey } from '../content/ui/Drawer.tsx';
-import { getPending, getSettings, updateSettings, type PendingPack } from '../services/storage.ts';
+import { Drawer, isCloseKey, type DrawerProps } from '../content/ui/Drawer.tsx';
+import {
+  getPending,
+  getSettings,
+  getShot,
+  removePending,
+  setShot,
+  updateSettings,
+  type PendingPack,
+  type ShotRecord,
+} from '../services/storage.ts';
 import { t } from '../shared/i18n.ts';
 import { isExpired } from '../shared/pendingTtl.ts';
 import { DEFAULT_SETTINGS, type BugPackPayload, type PromptPreset } from '../types/index.ts';
@@ -56,6 +65,8 @@ interface Session {
   prepared: PreparedPayload;
   note: string;
   preset: PromptPreset;
+  /** 截圖；移除後圖仍留在這裡供復原（storage 裡的已刪）。undefined＝整列不顯示 */
+  shot: ShotRecord | undefined;
   /** 傳給 Drawer 的 payload：參照保持穩定，改備註時不重建（否則使用者打的字會被蓋掉） */
   payload: BugPackPayload;
   markdown: string;
@@ -80,19 +91,38 @@ export async function requestDiscard(packId: string): Promise<boolean> {
   }
 }
 
-function build(prepared: PreparedPayload, note: string, preset: PromptPreset) {
+function build(
+  prepared: PreparedPayload,
+  note: string,
+  preset: PromptPreset,
+  shot: ShotRecord | undefined,
+) {
   return renderPayload(prepared, {
     ...(note.trim() !== '' ? { userNote: note } : {}),
     promptPreset: preset,
+    ...(shot?.status === 'ok' ? { screenshot: shot.kind } : {}),
   });
 }
 
-/** 讀 pending 並打包；不存在、格式壞掉或過期回 null */
+/** 讀截圖；移除過的圖已經刪掉、不能復原，所以整列不顯示 */
+async function loadShot(packId: string): Promise<ShotRecord | undefined> {
+  const shot = await getShot(packId).catch(() => undefined);
+  return shot?.status === 'removed' ? undefined : shot;
+}
+
+/** 讀 pending 與截圖並打包；不存在、格式壞掉或過期回 null（過期的順便清掉） */
 export async function loadPack(packId: string | null): Promise<Session | null> {
   if (!packId) return null;
   const pack = await getPending(packId).catch(() => undefined);
-  if (!pack || isExpired(pack)) return null;
-  const settings = await getSettings().catch(() => DEFAULT_SETTINGS);
+  if (!pack) return null;
+  if (isExpired(pack)) {
+    await removePending(packId).catch(() => {});
+    return null;
+  }
+  const [settings, shot] = await Promise.all([
+    getSettings().catch(() => DEFAULT_SETTINGS),
+    loadShot(packId),
+  ]);
   const prepared = preparePayload(
     pack.events,
     {
@@ -110,8 +140,8 @@ export async function loadPack(packId: string | null): Promise<Session | null> {
   );
   const note = pack.meta.note ?? '';
   const preset = pack.meta.preset ?? settings.defaultPromptPreset;
-  const built = build(prepared, note, preset);
-  return { pack, prepared, note, preset, payload: built.payload, markdown: built.markdown };
+  const built = build(prepared, note, preset, shot);
+  return { pack, prepared, note, preset, shot, payload: built.payload, markdown: built.markdown };
 }
 
 // ---------- 圖示（自繪 16×16 線條，stroke 1.5、currentColor） ----------
@@ -217,18 +247,21 @@ const BANNER_BASE =
  * 橫幅只說明「錄製已結束、跳轉前的內容都在下面」，不寫秒數（秒數由下方標題列顯示，T029）
  * 丟掉失敗（T032）：確認態且 error 時在按鈕區塊後顯示一行錯誤（role="alert"）；按取消或 Esc 離開確認態時呼叫 onDismissError
  * 進入確認態時呼叫 onEnterConfirm（T035，上層清掉舊錯誤的第二道防線）
+ * escapeRef 由 Drawer 填入：截圖檢視層開著時，Esc 先關檢視層，不取消確認
  */
 export function NavigationBanner({
   onDiscard,
   error = false,
   onDismissError,
   onEnterConfirm,
+  escapeRef,
 }: {
   onDiscard: () => void;
   error?: boolean;
   onDismissError?: () => void;
   /** 進入確認態時呼叫（T035）：上層據此清掉舊錯誤，避免帶出上一次的失敗 */
   onEnterConfirm?: () => void;
+  escapeRef?: DrawerProps['escapeRef'];
 }) {
   const [confirming, setConfirming] = useState(false);
   /** Esc 監聽只在掛載時裝一次，透過 ref 取最新的 onDismissError */
@@ -261,9 +294,13 @@ export function NavigationBanner({
   confirmingRef.current = confirming;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!confirmingRef.current || !isCloseKey(event)) return;
+      // 長按的重複 keydown 不算：第一下剛關掉檢視層，不可接著取消確認
+      if (!isCloseKey(event) || event.repeat) return;
+      const closedViewer = escapeRef?.current?.() === true;
+      if (!closedViewer && !confirmingRef.current) return;
       event.preventDefault();
       event.stopPropagation();
+      if (closedViewer) return;
       confirmingRef.current = false;
       restoreFocus.current = true;
       setConfirming(false);
@@ -271,7 +308,7 @@ export function NavigationBanner({
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, []);
+  }, [escapeRef]);
 
   return (
     <div
@@ -425,19 +462,46 @@ export function PreviewApp({ packId }: { packId: string | null }) {
    * 失敗回覆只在認領序號仍等於目前序號時顯示錯誤
    */
   const discardOwnerSeqRef = useRef(0);
+  /** 由 Drawer 填入：檢視層開著就關掉它並回 true */
+  const escapeRef = useRef<(() => boolean) | null>(null);
 
   if (view.kind === 'loading') return null;
   if (view.kind === 'empty') return <EmptyState reason={view.reason} />;
 
   const { session } = view;
-  /** 備註或 Prompt 預設變更：只重算全文與 token，payload 物件沿用同一個 */
-  const update = (change: { note?: string; preset?: PromptPreset }) => {
-    if (change.note !== undefined) session.note = change.note;
-    if (change.preset !== undefined) session.preset = change.preset;
-    const rebuilt = build(session.prepared, session.note, session.preset);
+  const { packId: sessionPackId } = session.pack;
+  /** 備註、Prompt 預設或截圖狀態變更：只重算全文與 token，payload 物件沿用同一個 */
+  const update = (change: Partial<Pick<Session, 'note' | 'preset' | 'shot'>>) => {
+    Object.assign(session, change);
+    const rebuilt = build(session.prepared, session.note, session.preset, session.shot);
     session.markdown = rebuilt.markdown;
     session.payload.estimatedTokens = rebuilt.payload.estimatedTokens;
     setTick((n) => n + 1);
+  };
+
+  // 截圖：畫面只看記憶體裡的 session.shot。寫回 storage 不等結果（setShot 永不 reject），
+  // 它只決定重新整理後看到什麼
+  /** 移除：馬上刪掉 storage 裡的圖；記憶體留著供復原 */
+  const removeShot = () => {
+    if (session.shot?.status !== 'ok') return;
+    const shot: ShotRecord = { ...session.shot, status: 'removed' };
+    update({ shot });
+    // 不是 ok 的紀錄，setShot 不會寫入 dataUrl
+    void setShot(shot);
+  };
+  const restoreShot = () => {
+    if (session.shot?.status !== 'removed') return;
+    const shot: ShotRecord = { ...session.shot, status: 'ok' };
+    update({ shot });
+    void setShot(shot);
+  };
+  /** 圖解不開：當作沒拍到，壞圖從記憶體與 storage 都丟掉 */
+  const failShot = (id: string) => {
+    if (!session.shot || id !== sessionPackId) return;
+    const { packId: shotPackId, createdAt, kind } = session.shot;
+    const shot: ShotRecord = { packId: shotPackId, createdAt, kind, status: 'failed' };
+    update({ shot });
+    void setShot(shot);
   };
 
   /**
@@ -481,13 +545,28 @@ export function PreviewApp({ packId }: { packId: string | null }) {
           error={discardError}
           onDismissError={dismissConfirm}
           onEnterConfirm={() => setDiscardError(false)}
+          escapeRef={escapeRef}
         />
       )}
       <Drawer
         variant="page"
         state="ready"
+        packKey={sessionPackId}
         payload={session.payload}
         markdown={session.markdown}
+        shot={
+          session.shot && {
+            id: sessionPackId,
+            status: session.shot.status,
+            kind: session.shot.kind,
+            dataUrl: session.shot.dataUrl,
+          }
+        }
+        initialCopyStep={session.pack.meta.copyStep}
+        escapeRef={escapeRef}
+        onShotRemove={removeShot}
+        onShotRestore={restoreShot}
+        onShotDecodeError={failShot}
         onClose={closeTab}
         onNoteChange={(note) => update({ note })}
         onPresetChange={(preset) => {

@@ -3,7 +3,15 @@
 //   → `### API Calls` 摘要表（有網路事件才輸出）→ `### Timeline` → 頁尾
 import { getPromptPreset } from './promptPresets.ts';
 import { LIMITS } from '../types/index.ts';
-import type { BugPackPayload, ConsoleEvent, NetworkEvent, TimelineEvent } from '../types/index.ts';
+import type {
+  BugPackPayload,
+  ConsoleEvent,
+  NetworkEvent,
+  ScreenshotKind,
+  TimelineEvent,
+} from '../types/index.ts';
+
+export type { ScreenshotKind };
 
 /** status 0 且沒有更明確的說明時給 AI 的提示 */
 const NETWORK_HINT =
@@ -11,6 +19,18 @@ const NETWORK_HINT =
 
 const LATE_INJECTION_NOTE =
   'Note: Capture started after the page had loaded; earlier requests, or requests made via fetch references saved before capture started, may be missing.';
+
+export interface FormatOptions {
+  /** 有可用的截圖時才帶；沒帶就不輸出說明行 */
+  screenshot?: ScreenshotKind;
+}
+
+/** 圖片由使用者另外貼上，這裡只說「可能會貼」，不可宣稱圖片已隨文字送出 */
+const SCREENSHOT_NOTES: Record<ScreenshotKind, string> = {
+  capture: 'I may paste one in a separate message (visible area at capture time).',
+  afterNavigation:
+    'I may paste one in a separate message (visible area after navigation, not the recorded page).',
+};
 
 /** 毫秒差轉 `[MM:SS]`；分鐘不進位成小時（61 分鐘＝`61:00`） */
 export function formatOffset(ms: number): string {
@@ -256,7 +276,7 @@ function formatApiTable(payload: BugPackPayload): string[] {
 }
 
 /** 把 payload 轉成給 AI 的 Markdown（遮蔽須在呼叫前完成） */
-export function formatMarkdown(payload: BugPackPayload): string {
+export function formatMarkdown(payload: BugPackPayload, opts?: FormatOptions): string {
   const out: string[] = [];
 
   out.push(getPromptPreset(payload.promptPreset), '');
@@ -271,6 +291,7 @@ export function formatMarkdown(payload: BugPackPayload): string {
   if (payload.userNote && payload.userNote.trim() !== '') {
     out.push(`- **User Note**: ${oneLine(payload.userNote.trim())}`);
   }
+  if (opts?.screenshot) out.push(`- **Screenshot**: ${SCREENSHOT_NOTES[opts.screenshot]}`);
   out.push(
     `- **Security**: Redacted ${payload.redactionSummary.totalRedacted} items (best effort — please review before sending)`,
   );

@@ -60,6 +60,12 @@ vi.mock('../src/content/ui/mountRoot.ts', () => ({
     };
   },
 }));
+// 截圖流程在 isolatedShot.test.ts 測；這裡一律當作沒拍到
+vi.mock('../src/content/isolated/shotClient.ts', () => ({
+  takeShot: async () => ({ status: 'failed' }),
+  handleShotUi: async () => ({ ok: true }),
+  dispose: vi.fn(),
+}));
 vi.mock('../src/content/ui/Drawer.tsx', () => ({
   Drawer: () => null,
   isCloseKey: () => false,

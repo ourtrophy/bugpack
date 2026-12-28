@@ -9,6 +9,8 @@ import {
   SETTINGS_SCHEMA_VERSION,
   type DashcamDomain,
   type PromptPreset,
+  type ScreenshotKind,
+  type ShotStatus,
   type TimelineEvent,
   type UserSettings,
 } from '../types/index.ts';
@@ -108,6 +110,10 @@ export function migrateSettings(raw: unknown): UserSettings {
     defaultPromptPreset: PROMPT_PRESETS.includes(raw.defaultPromptPreset as PromptPreset)
       ? (raw.defaultPromptPreset as PromptPreset)
       : DEFAULT_SETTINGS.defaultPromptPreset,
+    attachScreenshot:
+      typeof raw.attachScreenshot === 'boolean'
+        ? raw.attachScreenshot
+        : DEFAULT_SETTINGS.attachScreenshot,
     schemaVersion: isFuture ? storedVersion : SETTINGS_SCHEMA_VERSION,
   };
 
@@ -145,14 +151,18 @@ export async function getSettings(): Promise<UserSettings> {
   return migrateSettings(await readKey(SETTINGS_KEY));
 }
 
-// 讀→合併→寫回要序列化，否則同時兩次 update 會互相蓋掉
-let writeChain: Promise<unknown> = Promise.resolve();
-
-function serialize<T>(task: () => Promise<T>): Promise<T> {
-  const run = writeChain.then(task);
-  writeChain = run.catch(() => {});
-  return run;
+/** 建一條 Promise 鏈：排進去的工作依序執行，前一個失敗不影響後一個 */
+function createChain(): <T>(task: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (task) => {
+    const run = tail.then(task);
+    tail = run.catch(() => {});
+    return run;
+  };
 }
+
+// 讀→合併→寫回要序列化，否則同時兩次 update 會互相蓋掉
+const serialize = createChain();
 
 /** 濾掉值是 undefined 的鍵，避免 `{ maxBodyChars: undefined }` 把既有值蓋成預設 */
 function definedOnly<T extends object>(patch: Partial<T>): Partial<T> {
@@ -204,32 +214,44 @@ export interface UiState {
   recTipShownCount: number;
   /** 使用者已關掉首次錄製提示 */
   recTipDismissed: boolean;
+  /** 截圖提示已顯示次數 */
+  shotTipShownCount: number;
+  /** 使用者已關掉截圖提示 */
+  shotTipDismissed: boolean;
 }
 
 export const DEFAULT_UI_STATE: Readonly<UiState> = {
   recBarCorner: 'br',
   recTipShownCount: 0,
   recTipDismissed: false,
+  shotTipShownCount: 0,
+  shotTipDismissed: false,
 };
 
 const REC_BAR_CORNERS: readonly RecBarCorner[] = ['br', 'bl', 'tr', 'tl'];
 
+/** 提示顯示次數：非負數字取整，其他用預設 */
+function migrateCount(raw: unknown, fallback: number): number {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : fallback;
+}
+
 /** 把任意儲存內容正規化成合法的 UiState（純函式） */
 export function migrateUiState(raw: unknown): UiState {
   if (!isPlainObject(raw)) return { ...DEFAULT_UI_STATE };
-  const count = raw.recTipShownCount;
   return {
     recBarCorner: REC_BAR_CORNERS.includes(raw.recBarCorner as RecBarCorner)
       ? (raw.recBarCorner as RecBarCorner)
       : DEFAULT_UI_STATE.recBarCorner,
-    recTipShownCount:
-      typeof count === 'number' && Number.isFinite(count) && count >= 0
-        ? Math.floor(count)
-        : DEFAULT_UI_STATE.recTipShownCount,
+    recTipShownCount: migrateCount(raw.recTipShownCount, DEFAULT_UI_STATE.recTipShownCount),
     recTipDismissed:
       typeof raw.recTipDismissed === 'boolean'
         ? raw.recTipDismissed
         : DEFAULT_UI_STATE.recTipDismissed,
+    shotTipShownCount: migrateCount(raw.shotTipShownCount, DEFAULT_UI_STATE.shotTipShownCount),
+    shotTipDismissed:
+      typeof raw.shotTipDismissed === 'boolean'
+        ? raw.shotTipDismissed
+        : DEFAULT_UI_STATE.shotTipDismissed,
   };
 }
 
@@ -270,8 +292,27 @@ export interface RecState {
 const REC_KEY_PREFIX = 'rec:';
 /** 待取回打包的鍵前綴（T011 沿用）；這裡只在配額不足時用來找最舊的一筆 */
 export const PENDING_KEY_PREFIX = 'pending:';
+const SHOT_KEY_PREFIX = 'shot:';
 
 const recKey = (tabId: number): string => `${REC_KEY_PREFIX}${tabId}`;
+const pendingKey = (packId: string): string => `${PENDING_KEY_PREFIX}${packId}`;
+const shotKey = (packId: string): string => `${SHOT_KEY_PREFIX}${packId}`;
+
+const SESSION_LOCK_NAME = 'bugpack-session';
+
+/** 沒有 Web Locks 時的退路，只管得到同一個 context */
+const sessionChain = createChain();
+
+/**
+ * rec:／pending:／shot: 的寫入與刪除共用一把鎖（architecture 第 21.5 節）。
+ * 用 Web Locks 是因為預覽頁也會寫 session，模組內的鏈管不到別的 context。
+ * 不可巢狀：task 內只能呼叫未上鎖的內部函式（名稱帶 Unlocked），而且只做 storage 操作
+ */
+async function withSessionLock<T>(task: () => Promise<T>): Promise<T> {
+  const { navigator } = globalThis as { navigator?: { locks?: LockManager } };
+  if (!navigator?.locks) return sessionChain(task);
+  return navigator.locks.request(SESSION_LOCK_NAME, task);
+}
 
 /** 有 chrome.storage.session 就回傳；content script 與測試環境沒有時回 null */
 function getSessionArea(): chrome.storage.SessionStorageArea | null {
@@ -327,8 +368,33 @@ function isQuotaError(error: unknown): boolean {
   return /quota/i.test(message);
 }
 
-/** 刪掉 createdAt 最舊的一筆 pending；沒有可刪的回 false */
-async function removeOldestPending(session: chrome.storage.SessionStorageArea): Promise<boolean> {
+/** 寫入；配額不足回 false，其他錯誤往外拋 */
+async function trySetUnlocked(
+  session: chrome.storage.SessionStorageArea,
+  items: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    await session.set(items);
+    return true;
+  } catch (error) {
+    if (!isQuotaError(error)) throw error;
+    return false;
+  }
+}
+
+/** 刪掉一筆 pending 與它的截圖；先刪截圖，中途失敗也不會留下孤兒圖 */
+async function removePendingUnlocked(
+  session: chrome.storage.SessionStorageArea,
+  packId: string,
+): Promise<void> {
+  await session.remove(shotKey(packId));
+  await session.remove(pendingKey(packId));
+}
+
+/** 刪掉 createdAt 最舊的一筆 pending（連同截圖）；沒有可刪的回 false */
+async function removeOldestPendingUnlocked(
+  session: chrome.storage.SessionStorageArea,
+): Promise<boolean> {
   const all = await session.get(null);
   let oldestKey: string | undefined;
   let oldestAt = Infinity;
@@ -342,34 +408,31 @@ async function removeOldestPending(session: chrome.storage.SessionStorageArea): 
     }
   }
   if (oldestKey === undefined) return false;
-  await session.remove(oldestKey);
+  await removePendingUnlocked(session, oldestKey.slice(PENDING_KEY_PREFIX.length));
   return true;
 }
 
 /**
- * 寫入分頁的手動錄製狀態，回傳實際寫入的內容。
- * 配額不足（architecture 第 5 節）：先刪最舊的一筆 pending 重試一次；仍失敗就截掉較舊的一半事件
- * （計入 dropped.quota，輸出會註明）再試，截到沒有事件還寫不進去才往外拋。其他錯誤直接往外拋
+ * 不動要寫的內容，靠騰出空間寫入（architecture 第 21.5 節「先丟圖、不丟事件」）：
+ * 配額不足先清掉所有截圖重試，再刪最舊的一筆 pending 重試。都不夠回 false；其他錯誤往外拋
  */
-export async function setRec(tabId: number, rec: RecState): Promise<RecState> {
+async function setWithFreeingUnlocked(
+  session: chrome.storage.SessionStorageArea,
+  items: Record<string, unknown>,
+): Promise<boolean> {
+  if (await trySetUnlocked(session, items)) return true;
+  for (const free of [dropShotImagesUnlocked, removeOldestPendingUnlocked]) {
+    const freed = await free(session).catch(() => false);
+    if (freed && (await trySetUnlocked(session, items))) return true;
+  }
+  return false;
+}
+
+async function setRecUnlocked(tabId: number, rec: RecState): Promise<RecState> {
   const session = await trustedSession();
   if (!session) throw new Error('chrome.storage.session 不可用');
   const key = recKey(tabId);
-  try {
-    await session.set({ [key]: rec });
-    return rec;
-  } catch (error) {
-    if (!isQuotaError(error)) throw error;
-  }
-
-  if (await removeOldestPending(session).catch(() => false)) {
-    try {
-      await session.set({ [key]: rec });
-      return rec;
-    } catch (error) {
-      if (!isQuotaError(error)) throw error;
-    }
-  }
+  if (await setWithFreeingUnlocked(session, { [key]: rec })) return rec;
 
   let current = rec;
   for (;;) {
@@ -380,20 +443,25 @@ export async function setRec(tabId: number, rec: RecState): Promise<RecState> {
       events: current.events.slice(removed),
       dropped: { ...current.dropped, quota: current.dropped.quota + removed },
     };
-    try {
-      await session.set({ [key]: current });
-      return current;
-    } catch (error) {
-      if (!isQuotaError(error)) throw error;
-    }
+    if (await trySetUnlocked(session, { [key]: current })) return current;
   }
 }
 
+/**
+ * 寫入分頁的手動錄製狀態，回傳實際寫入的內容。
+ * 配額不足：先清掉所有截圖重試，再刪最舊的一筆 pending 重試；仍失敗就截掉較舊的一半事件
+ * （計入 dropped.quota，輸出會註明）再試，截到沒有事件還寫不進去才往外拋。其他錯誤直接往外拋
+ */
+export function setRec(tabId: number, rec: RecState): Promise<RecState> {
+  return withSessionLock(() => setRecUnlocked(tabId, rec));
+}
+
 /** 刪掉分頁的手動錄製狀態（停止、放棄、關分頁） */
-export async function removeRec(tabId: number): Promise<void> {
-  const session = await trustedSession();
-  if (!session) return;
-  await session.remove(recKey(tabId));
+export function removeRec(tabId: number): Promise<void> {
+  return withSessionLock(async () => {
+    const session = await trustedSession();
+    await session?.remove(recKey(tabId));
+  });
 }
 
 // ── 待取回打包（T011）：storage.session 的 pending:<packId> ──
@@ -412,6 +480,8 @@ export interface PendingMeta extends RecMeta {
   mode?: 'dashcam' | 'manual';
   /** 未擷取項目（T018 fallback 才帶，與抽屜一致）；沒有＝空 */
   notCaptured?: string[];
+  /** 預覽頁直接從「複製截圖」這一步開始（fallback 才帶，architecture 第 21.6 節） */
+  copyStep?: 'image';
 }
 
 /** 待取回打包（architecture 第 5 節）；preview 讀取後不刪，重新整理仍可看 */
@@ -426,8 +496,6 @@ export interface PendingPack {
   /** 使用者已從圖示（之後是 Popup）取回過：徽章不再顯示「1」，打包本身保留到丟掉或 TTL */
   retrieved?: boolean;
 }
-
-const pendingKey = (packId: string): string => `${PENDING_KEY_PREFIX}${packId}`;
 
 function isPendingPack(value: unknown): value is PendingPack {
   return (
@@ -469,30 +537,11 @@ export async function getPending(packId: string): Promise<PendingPack | undefine
   return isPendingPack(value) ? value : undefined;
 }
 
-/**
- * 寫入待取回打包，回傳實際寫入的內容。
- * 配額不足（architecture 第 5 節）：刪最舊的一筆 pending 重試一次；仍失敗就截掉較舊的一半事件
- * （計入 meta.dropped.quota，輸出會註明）再試，截到沒有事件還寫不進去才往外拋
- */
-export async function setPending(pack: PendingPack): Promise<PendingPack> {
+async function setPendingUnlocked(pack: PendingPack): Promise<PendingPack> {
   const session = await trustedSession();
   if (!session) throw new Error('chrome.storage.session 不可用');
   const key = pendingKey(pack.packId);
-  try {
-    await session.set({ [key]: pack });
-    return pack;
-  } catch (error) {
-    if (!isQuotaError(error)) throw error;
-  }
-
-  if (await removeOldestPending(session).catch(() => false)) {
-    try {
-      await session.set({ [key]: pack });
-      return pack;
-    } catch (error) {
-      if (!isQuotaError(error)) throw error;
-    }
-  }
+  if (await setWithFreeingUnlocked(session, { [key]: pack })) return pack;
 
   let current = pack;
   for (;;) {
@@ -506,18 +555,160 @@ export async function setPending(pack: PendingPack): Promise<PendingPack> {
         dropped: { ...current.meta.dropped, quota: current.meta.dropped.quota + removed },
       },
     };
-    try {
-      await session.set({ [key]: current });
-      return current;
-    } catch (error) {
-      if (!isQuotaError(error)) throw error;
-    }
+    if (await trySetUnlocked(session, { [key]: current })) return current;
   }
 }
 
-/** 刪掉一筆待取回打包 */
-export async function removePending(packId: string): Promise<void> {
+/**
+ * 寫入待取回打包，回傳實際寫入的內容。
+ * 配額不足：先清掉所有截圖重試，再刪最舊的一筆 pending 重試；仍失敗就截掉較舊的一半事件
+ * （計入 meta.dropped.quota，輸出會註明）再試，截到沒有事件還寫不進去才往外拋
+ */
+export function setPending(pack: PendingPack): Promise<PendingPack> {
+  return withSessionLock(() => setPendingUnlocked(pack));
+}
+
+/** 刪掉一筆待取回打包，連同它的截圖 */
+export function removePending(packId: string): Promise<void> {
+  return withSessionLock(async () => {
+    const session = await trustedSession();
+    if (session) await removePendingUnlocked(session, packId);
+  });
+}
+
+// ── 截圖（architecture 第 21.5 節）：storage.session 的 shot:<packId>，與 pending: 分開存 ──
+
+/** 一筆打包的截圖；沒有這筆＝截圖設定關閉 */
+export interface ShotRecord {
+  packId: string;
+  /** 建立時間（Unix 毫秒），超過張數上限時先清最舊的 */
+  createdAt: number;
+  status: ShotStatus;
+  kind: ScreenshotKind;
+  /** 只有 status 為 ok 時才有 */
+  dataUrl?: string;
+}
+
+const SHOT_STATUSES: readonly ShotStatus[] = ['ok', 'failed', 'otherSite', 'removed'];
+const SHOT_KINDS: readonly ScreenshotKind[] = ['capture', 'afterNavigation'];
+
+function hasImage(record: ShotRecord): boolean {
+  return record.status === 'ok' && !!record.dataUrl;
+}
+
+function isShotRecord(value: unknown): value is ShotRecord {
+  return (
+    isPlainObject(value) &&
+    typeof value.packId === 'string' &&
+    typeof value.createdAt === 'number' &&
+    SHOT_STATUSES.includes(value.status as ShotStatus) &&
+    SHOT_KINDS.includes(value.kind as ScreenshotKind) &&
+    (value.dataUrl === undefined || typeof value.dataUrl === 'string')
+  );
+}
+
+/** 同一筆紀錄去掉圖片，換成指定狀態 */
+function withoutImage(record: ShotRecord, status: ShotStatus): ShotRecord {
+  return { packId: record.packId, createdAt: record.createdAt, status, kind: record.kind };
+}
+
+/** 把指定的紀錄改成 failed 並清掉圖片；沒有要改的不寫入 */
+async function failShotsUnlocked(
+  session: chrome.storage.SessionStorageArea,
+  records: readonly ShotRecord[],
+): Promise<void> {
+  if (records.length === 0) return;
+  await session.set(
+    Object.fromEntries(records.map((r) => [shotKey(r.packId), withoutImage(r, 'failed')])),
+  );
+}
+
+/** 從整份 session 內容挑出有圖的紀錄，由舊到新 */
+function shotsWithImage(all: Record<string, unknown>): ShotRecord[] {
+  return Object.entries(all)
+    .filter(([key]) => key.startsWith(SHOT_KEY_PREFIX))
+    .map(([, value]) => value)
+    .filter(isShotRecord)
+    .filter(hasImage)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** 清掉所有截圖的圖片（紀錄留著，狀態改 failed）；沒有圖可清回 false */
+async function dropShotImagesUnlocked(
+  session: chrome.storage.SessionStorageArea,
+): Promise<boolean> {
+  const shots = shotsWithImage((await session.get(null)) ?? {});
+  await failShotsUnlocked(session, shots);
+  return shots.length > 0;
+}
+
+/** 讀一筆打包的截圖；不存在、格式壞掉或沒有 storage.session 回 undefined */
+export async function getShot(packId: string): Promise<ShotRecord | undefined> {
   const session = await trustedSession();
-  if (!session) return;
-  await session.remove(pendingKey(packId));
+  if (!session) return undefined;
+  const key = shotKey(packId);
+  const stored = await session.get(key);
+  const value: unknown = stored?.[key];
+  return isShotRecord(value) ? value : undefined;
+}
+
+async function setShotUnlocked(record: ShotRecord): Promise<ShotRecord> {
+  const failed = withoutImage(record, 'failed');
+  const session = await trustedSession();
+  if (!session) return failed;
+  const all = (await session.get(null)) ?? {};
+  if (!(pendingKey(record.packId) in all)) return failed;
+
+  const key = shotKey(record.packId);
+  try {
+    let next = record;
+    if (hasImage(record)) {
+      // 先騰出位置才寫新圖：先寫再清會撞到配額
+      const others = shotsWithImage(all).filter((r) => r.packId !== record.packId);
+      const excess = others.length - (LIMITS.shotMaxStored - 1);
+      await failShotsUnlocked(session, others.slice(0, Math.max(0, excess)));
+    } else {
+      next = withoutImage(record, record.status === 'ok' ? 'failed' : record.status);
+    }
+    await session.set({ [key]: next });
+    return next;
+  } catch {
+    // 只放棄圖片，不動 pending:／rec:
+    await session.set({ [key]: failed });
+    return failed;
+  }
+}
+
+/**
+ * 寫入一筆打包的截圖，回傳實際結果；永不 reject，呼叫端只看回傳的 status。
+ * 沒有對應的 pending:、配額不足、沒有 storage.session 都回 failed
+ */
+export async function setShot(record: ShotRecord): Promise<ShotRecord> {
+  try {
+    return await withSessionLock(() => setShotUnlocked(record));
+  } catch {
+    return withoutImage(record, 'failed');
+  }
+}
+
+/** 刪掉一筆打包的截圖紀錄 */
+export function removeShot(packId: string): Promise<void> {
+  return withSessionLock(async () => {
+    const session = await trustedSession();
+    await session?.remove(shotKey(packId));
+  });
+}
+
+/** 刪掉沒有對應 pending: 的截圖紀錄 */
+export function purgeOrphanShots(): Promise<void> {
+  return withSessionLock(async () => {
+    const session = await trustedSession();
+    if (!session) return;
+    const all = (await session.get(null)) ?? {};
+    for (const key of Object.keys(all)) {
+      if (!key.startsWith(SHOT_KEY_PREFIX)) continue;
+      if (pendingKey(key.slice(SHOT_KEY_PREFIX.length)) in all) continue;
+      await session.remove(key);
+    }
+  });
 }

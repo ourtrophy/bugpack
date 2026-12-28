@@ -7,18 +7,30 @@
 import {
   getPending,
   getRec,
+  getSettings,
   listPending,
+  purgeOrphanShots,
   removePending,
   removeRec,
   setPending,
+  setShot,
   type PendingKind,
   type PendingPack,
+  type ShotRecord,
 } from '../services/storage.ts';
 import type { TimelineEvent } from '../types/index.ts';
 import { isExpired, PENDING_TTL_MS } from '../shared/pendingTtl.ts';
-import type { DiscardPackResponse, OpenPreviewMeta, RuntimeMessage } from '../types/messages.ts';
+import type {
+  DiscardPackResponse,
+  OpenPreviewMessage,
+  OpenPreviewMeta,
+  RuntimeMessage,
+  ShotUiMessage,
+  ShotUiResponse,
+} from '../types/messages.ts';
 import { clearPending, setPending as setPendingBadge } from './badge.ts';
 import { isExtensionPage } from './commands.ts';
+import { takeTabShot } from './screenshot.ts';
 import { enqueueForTab, pingTab } from './tabSerial.ts';
 
 export type { PendingKind, PendingPack };
@@ -29,6 +41,11 @@ export { isExpired, PENDING_TTL_MS };
 export const NAVIGATION_SETTLE_MS = 250;
 /** 預覽分頁（相對於擴充功能根目錄，與建置輸出路徑一致） */
 export const PREVIEW_PAGE = 'src/preview/index.html';
+/** 拍照前等網頁藏好我們的 UI 的上限 */
+const SHOT_UI_TIMEOUT_MS = 250;
+
+/** 抽屜隨 openPreview 帶來的截圖 */
+export type PreviewShot = NonNullable<OpenPreviewMessage['shot']>;
 
 /** 預覽分頁網址 */
 export function previewUrl(packId: string): string {
@@ -41,23 +58,51 @@ function newPackId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+let packChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * 「標記已取回」要先讀再寫，storage 的鎖只包住寫入；和刪除排在同一條鏈上，
+ * 讀與寫之間才不會插進刪除、把剛丟掉的打包寫回來。task 內只做 storage 操作，不可巢狀
+ */
+function serializePacks<T>(task: () => Promise<T>): Promise<T> {
+  const run = packChain.then(task);
+  packChain = run.catch(() => {});
+  return run;
+}
+
+/** 刪掉一筆打包（連同截圖）；SW 內刪除打包一律走這裡 */
+function deletePack(packId: string): Promise<void> {
+  return serializePacks(() => removePending(packId));
+}
+
+/** 標記為已取回；打包已不在回 false。寫不進去不影響取回 */
+function markRetrieved(packId: string): Promise<boolean> {
+  return serializePacks(async () => {
+    const pack = await getPending(packId);
+    if (!pack) return false;
+    await setPending({ ...pack, retrieved: true }).catch(() => {});
+    return true;
+  });
+}
+
 /** 待取回打包清掉後恢復徽章：只在徽章還是「1」時動它（Dashcam 分頁回綠點、其他清空） */
 async function restoreBadge(tabId: number): Promise<void> {
   const pong = await pingTab(tabId);
   await clearPending(tabId, pong?.dashcam === true);
 }
 
-/** 清掉過期的 pending（寫入前呼叫）；過期的是未取回的 navigation 就順便恢復徽章 */
+/** 清掉過期的 pending 與孤兒截圖（寫入前呼叫）；過期的是未取回的 navigation 就順便恢復徽章 */
 export async function purgeExpired(now: number = Date.now()): Promise<void> {
   const packs = await listPending();
   for (const pack of packs) {
     if (!isExpired(pack, now)) continue;
-    await removePending(pack.packId);
+    await deletePack(pack.packId);
     if (pack.kind === 'navigation' && pack.retrieved !== true) {
       // 同分頁還有別的未取回 navigation（理論上不會，覆蓋會刪舊的）就保留「1」
       if (!(await hasUnretrievedNavigation(pack.tabId))) await restoreBadge(pack.tabId);
     }
   }
+  await purgeOrphanShots();
 }
 
 /** 分頁最新一筆、未過期的 navigation pack；沒有回 undefined */
@@ -114,7 +159,7 @@ export async function convertRecToPending(
       dropped: { ...rec.dropped },
     },
   });
-  for (const pack of previous) await removePending(pack.packId).catch(() => {});
+  for (const pack of previous) await deletePack(pack.packId).catch(() => {});
   await removeRec(tabId);
   // 這一輪錄製已轉存：清掉同一輪的 final 記號（rec 已刪，記號留著只會殘留在記憶體）
   if (finals.get(tabId)?.startedAt === rec.startedAt) finals.delete(tabId);
@@ -260,26 +305,109 @@ export async function saveFallbackPack(
       preset: meta.preset,
       mode: meta.mode,
       notCaptured: [...meta.notCaptured],
+      ...(meta.copyStep ? { copyStep: meta.copyStep } : {}),
     },
   });
 }
 
 /**
- * 存 fallback pack 後開它的預覽分頁。
- * 分頁開不起來時刪掉剛存的 pack（沒人看得到、只會佔空間到過期），錯誤照樣往外丟給呼叫端回 { ok: false }
+ * 存 fallback pack（有截圖就一起存）後開它的預覽分頁。
+ * 圖存不進去照樣開分頁，只是沒有圖；但使用者是為了複製截圖才開的（copyStep），沒有圖就算失敗。
+ * 失敗時刪掉剛存的 pack（沒人看得到、只會佔空間到過期），錯誤照樣往外丟給呼叫端回 { ok: false }
  */
 export async function openFallbackPreview(
   tabId: number,
   events: TimelineEvent[],
   meta: OpenPreviewMeta,
+  shot?: PreviewShot,
 ): Promise<void> {
-  const pack = await saveFallbackPack(tabId, events, meta);
+  const { packId, createdAt } = await saveFallbackPack(tabId, events, meta);
   try {
-    await chrome.tabs.create({ url: previewUrl(pack.packId) });
+    const stored = shot && (await setShot({ packId, createdAt, status: 'ok', ...shot }));
+    if (meta.copyStep === 'image' && stored?.status !== 'ok') {
+      throw new Error('screenshot not stored');
+    }
+    await chrome.tabs.create({ url: previewUrl(packId) });
   } catch (error) {
-    await removePending(pack.packId).catch(() => {});
+    await deletePack(packId).catch(() => {});
     throw error;
   }
+}
+
+// ── 換頁後取回的截圖（architecture 第 21.2 節 P3） ──
+
+/** 主機（含連接埠）；網址缺漏、無法解析或沒有主機（file: 等）回空字串 */
+function hostOf(url: string | undefined): string {
+  return url && URL.canParse(url) ? new URL(url).host : '';
+}
+
+/** 分頁目前網址和打包是不是同一個主機；任一邊看不出主機回 failed（無法確認就不拍） */
+async function compareHost(pack: PendingPack): Promise<'same' | 'otherSite' | 'failed'> {
+  const { url } = await chrome.tabs.get(pack.tabId);
+  const current = hostOf(url);
+  const recorded = hostOf(pack.meta.url);
+  if (!current || !recorded) return 'failed';
+  return current === recorded ? 'same' : 'otherSite';
+}
+
+/** 請網頁藏起我們的 UI；回傳可不可以拍。頁面沒有我們的腳本＝沒有東西要藏，可以拍 */
+async function hideTabUi(tabId: number, token: string): Promise<boolean> {
+  const message: ShotUiMessage = { type: 'shotUi', hidden: true, token };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const response = await Promise.race([
+      chrome.tabs.sendMessage(tabId, message) as Promise<ShotUiResponse | undefined>,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), SHOT_UI_TIMEOUT_MS);
+      }),
+    ]);
+    return response?.ok === true;
+  } catch (error) {
+    // 其他錯誤（例如等待中頁面換掉、通道關閉）無法確認藏好了沒，不拍
+    return /receiving end does not exist/i.test(String(error));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 還原網頁上我們的 UI；不等回覆，漏掉時網頁端會自動還原 */
+function showTabUi(tabId: number, token: string): void {
+  const message: ShotUiMessage = { type: 'shotUi', hidden: false, token };
+  void chrome.tabs.sendMessage(tabId, message).catch(() => {});
+}
+
+/** 拍換頁後的新頁面；只在和錄製時同一個主機時拍，拍完再確認一次 */
+async function shootAfterNavigation(
+  pack: PendingPack,
+): Promise<Pick<ShotRecord, 'status' | 'dataUrl'>> {
+  const before = await compareHost(pack);
+  if (before !== 'same') return { status: before };
+  const token = newPackId();
+  try {
+    if (!(await hideTabUi(pack.tabId, token))) return { status: 'failed' };
+    const shot = await takeTabShot(pack.tabId);
+    // takeTabShot 只保證自己前後同來源；它開始之前就換了主機的話，要靠這裡擋下
+    const after = await compareHost(pack);
+    return after === 'same' ? shot : { status: after };
+  } finally {
+    showTabUi(pack.tabId, token);
+  }
+}
+
+/**
+ * 設定開啟時補拍並存圖；永不 reject，任何失敗都不可擋住開預覽頁。
+ * 讀不到設定就不拍：不知道使用者是不是關掉了
+ */
+async function attachShot(pack: PendingPack): Promise<void> {
+  const settings = await getSettings().catch(() => null);
+  if (!settings?.attachScreenshot) return;
+  const shot = await shootAfterNavigation(pack).catch(() => ({ status: 'failed' as const }));
+  await setShot({
+    packId: pack.packId,
+    createdAt: Date.now(),
+    kind: 'afterNavigation',
+    ...shot,
+  });
 }
 
 // ── 取回與丟掉 ──
@@ -287,23 +415,50 @@ export async function openFallbackPreview(
 /** 刪掉一筆待取回打包；是 navigation 就恢復徽章（preview 的「丟掉」也走這裡） */
 export async function discardPending(packId: string): Promise<void> {
   const pack = await getPending(packId);
-  await removePending(packId);
+  await deletePack(packId);
   if (pack?.kind === 'navigation' && !(await hasUnretrievedNavigation(pack.tabId))) {
     await restoreBadge(pack.tabId);
   }
 }
 
 /**
- * 開該分頁 navigation pack 的預覽分頁；標記為已取回並恢復徽章（打包保留到丟掉或 TTL）。
- * 沒有可取回的回 false
+ * 第一次取回：標記已取回、恢復徽章、補拍目前頁面。
+ * 先標記再存圖：標記時若配額不足會清掉所有截圖，順序反過來剛拍的圖就沒了。
+ * 期間打包被丟掉或被新的取代回 false
  */
-export async function openPending(tabId: number): Promise<boolean> {
+async function retrieveFirstTime(pack: PendingPack): Promise<boolean> {
+  if (!(await markRetrieved(pack.packId))) return false;
+  await restoreBadge(pack.tabId);
+  await attachShot(pack);
+  return (await getPending(pack.packId)) !== undefined;
+}
+
+async function openLatestPending(tabId: number): Promise<boolean> {
   const pack = await getNavigationPending(tabId);
   if (!pack) return false;
-  if (pack.retrieved !== true) {
-    await setPending({ ...pack, retrieved: true }).catch(() => {});
-    await restoreBadge(tabId);
-  }
+  // 這一筆已經不在：改開取代它的那一筆，沒有就算沒有可取回的
+  if (pack.retrieved !== true && !(await retrieveFirstTime(pack))) return openLatestPending(tabId);
   await chrome.tabs.create({ url: previewUrl(pack.packId) });
   return true;
+}
+
+/** 分頁 → 進行中的取回 */
+const opening = new Map<number, Promise<boolean>>();
+
+/** 分頁是不是正在取回（還沒開出預覽頁）；這時打包已標記取回，但再按仍是同一次取回 */
+export function isOpeningPending(tabId: number): boolean {
+  return opening.has(tabId);
+}
+
+/**
+ * 開該分頁 navigation pack 的預覽分頁；標記為已取回並恢復徽章（打包保留到丟掉或 TTL）。
+ * 沒有可取回的回 false。同一分頁進行中的取回共用（連按只拍一次、只開一頁），結束後再按可再開一頁。
+ * 不可放進 enqueueForTab：stop() 在佇列裡呼叫它，會死結
+ */
+export function openPending(tabId: number): Promise<boolean> {
+  const current = opening.get(tabId);
+  if (current) return current;
+  const run = openLatestPending(tabId).finally(() => opening.delete(tabId));
+  opening.set(tabId, run);
+  return run;
 }
