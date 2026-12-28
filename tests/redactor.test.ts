@@ -485,6 +485,8 @@ describe('效能', () => {
   const NO_RETRY_FACTOR = 10;
   /** 基準只有零點幾毫秒時計時解析度不夠，給一個最低上限（災難性回溯仍遠超過） */
   const MIN_LIMIT_MS = 50;
+  /** 一個案例連續量很多段輸入時的逾時：CI 機器較慢，總時間會超過預設 5 秒；快慢由上面兩道上限把關，不靠逾時 */
+  const LOOP_TIMEOUT_MS = 60_000;
   const LOG_LINE =
     'GET /api/v1/items?page=2 failed with status 500 for user 42 at 2026-11-30T10:00:00Z; retrying. ';
   const PLAIN_PROSE = 'The quick brown fox jumps over the lazy dog while nothing happens here. ';
@@ -528,7 +530,7 @@ describe('效能', () => {
     expectNoBlowup(text, '1MB 一般文字', PLAIN_PROSE);
   });
 
-  it('對抗性字串（10 萬個 a@、長串數字）各不超過基準 50 倍', () => {
+  it('對抗性字串（10 萬個 a@、長串數字）各不超過基準 50 倍', { timeout: LOOP_TIMEOUT_MS }, () => {
     expectNoBlowup('a@'.repeat(100_000), 'a@');
     expectNoBlowup('1'.repeat(1024 * 1024), '長串數字');
     expectNoBlowup('4111 '.repeat(200_000), '4111 ');
@@ -568,13 +570,13 @@ describe('效能', () => {
     expectNoBlowup(text, name);
   });
 
-  it('大量短字串的 JSON（10 萬個 key、20 萬個字串、5 萬個 URL）都不超過基準 50 倍', () => {
+  it('大量短字串的 JSON（10 萬個 key、20 萬個字串、5 萬個 URL）都不超過基準 50 倍', { timeout: LOOP_TIMEOUT_MS }, () => {
     expectNoBlowup(`{${Array.from({ length: 100_000 }, (_, i) => `"k${i}":1`).join(',')}}`, '10 萬個 key');
     expectNoBlowup(`[${Array(200_000).fill('"a"').join(',')}]`, '20 萬個字串');
     expectNoBlowup(`[${Array(50_000).fill('"https://x.test/?a=1&b=%41"').join(',')}]`, '5 萬個 URL');
   });
 
-  it('跳脫內嵌 JSON 與無效 \\u 的對抗輸入都不超過基準 50 倍', () => {
+  it('跳脫內嵌 JSON 與無效 \\u 的對抗輸入都不超過基準 50 倍', { timeout: LOOP_TIMEOUT_MS }, () => {
     const escaped = '{\\"a\\":\\"' + 'x'.repeat(10) + '\\"},'; // 不在引號裡的跳脫 JSON
     expectNoBlowup(escaped.repeat(30_000), '跳脫 JSON');
     expectNoBlowup('"\\u12\\"'.repeat(100_000), '無效 \\u');
@@ -596,7 +598,7 @@ describe('效能', () => {
     'token: `', '{token:', ',token=', 'auth: Bearer ',
   ];
   const SEPARATORS = ['', '-', '.', ' ', '_', 'a'];
-  it('各規則開頭字樣重複（約 1MB 以內）都不超過基準 50 倍', () => {
+  it('各規則開頭字樣重複（約 1MB 以內）都不超過基準 50 倍', { timeout: LOOP_TIMEOUT_MS }, () => {
     let worst = { ms: 0, text: '', name: '' };
     for (const prefix of PREFIXES) {
       for (const sep of SEPARATORS) {

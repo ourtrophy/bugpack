@@ -145,6 +145,8 @@ test('加上隱藏屬性：抽屜位置全是頁面底色，還原後看得見�
   const rect = await openDrawer(sw, page, plainUrl);
   await page.getByTestId('bp-fulltext').focus();
   await markFocus(page);
+  // 開抽屜時產品已自動拍過一張，也算進每秒次數上限
+  await page.waitForTimeout(SHOT_INTERVAL_MS);
   // 對照：沒隱藏時抽屜拍得到
   expect(await foreignRatio(sw, page, rect)).toBeGreaterThan(0.9);
 
