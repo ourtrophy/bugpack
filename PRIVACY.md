@@ -1,6 +1,6 @@
 # Privacy Policy — BugPack
 
-Last updated: 2026-12-28 (draft)
+Last updated: 2026-12-28
 
 ## English
 
@@ -69,7 +69,7 @@ support@ourtrophy.net — please never include real secrets in your message.
 
 ## 繁體中文
 
-最後更新：2026-12-28（草稿）
+最後更新：2026-12-28
 
 ### 我們蒐集什麼
 
